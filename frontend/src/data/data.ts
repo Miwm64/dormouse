@@ -58,7 +58,11 @@ function loadGridView(mask: Uint8Array): GridView {
 
 	const res = Simulator.getGridView();
 	if (!res.ok) throw new Error(res.error);
-	return res.data;
+	const { grid, data } = res.data;
+	return {
+		Grid: { LengthX: grid.lengthX, LengthY: grid.lengthY, LengthZ: grid.lengthZ },
+		Data: data,
+	};
 }
 
 //конец заглушки
