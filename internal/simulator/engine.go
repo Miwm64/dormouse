@@ -143,8 +143,72 @@ func (e *Engine) RemoveHeatPoint(id int) error {
 	return nil
 }
 
-func (e *Engine) SimulateNext(time float64) (*FailureEvent, error) {
-	panic("not implemented")
+func (e *Engine) SimulateNext(duration float64) (*FailureEvent, error) {
+	if e.state != Ready && e.state != Running {
+		return nil, fmt.Errorf("cannot simulate in state %d", e.state)
+	}
+	if len(e.temperatures) != len(e.solidMask) || len(e.temperatures) == 0 {
+		return nil, fmt.Errorf("physics parameters are not set")
+	}
+	if duration <= 0 || math.IsNaN(duration) || math.IsInf(duration, 0) {
+		return nil, fmt.Errorf("step duration must be positive and finite")
+	}
+
+	grid := e.grid
+	next := make([]float32, len(e.temperatures))
+	directions := [...][3]int{{-1, 0, 0}, {1, 0, 0}, {0, -1, 0}, {0, 1, 0}, {0, 0, -1}, {0, 0, 1}}
+	for i, current := range e.temperatures {
+		x := i % grid.LengthX
+		y := i / grid.LengthX % grid.LengthY
+		z := i / (grid.LengthX * grid.LengthY)
+		center := Point3D{
+			X: (float64(x) + 0.5) * grid.CellSize,
+			Y: (float64(y) + 0.5) * grid.CellSize,
+			Z: (float64(z) + 0.5) * grid.CellSize,
+		}
+		if target := e.heatTargetAt(center); target > 0 {
+			next[i] = max(current, min(current+2, float32(target)))
+			continue
+		}
+
+		hottest := current
+		for _, d := range directions {
+			nx, ny, nz := x+d[0], y+d[1], z+d[2]
+			if nx < 0 || nx >= grid.LengthX || ny < 0 || ny >= grid.LengthY || nz < 0 || nz >= grid.LengthZ {
+				continue
+			}
+			neighbor := nx + grid.LengthX*(ny+grid.LengthY*nz)
+			hottest = max(hottest, e.temperatures[neighbor])
+		}
+		next[i] = min(current+1, hottest)
+	}
+
+	for id, source := range e.heatPoints {
+		source.remaining -= duration
+		if source.remaining <= 0 {
+			delete(e.heatPoints, id)
+		} else {
+			e.heatPoints[id] = source
+		}
+	}
+	e.temperatures = next
+	e.time += duration
+	e.state = Running
+	return nil, nil
+}
+
+func (e *Engine) heatTargetAt(center Point3D) float64 {
+	var target float64
+	for _, source := range e.heatPoints {
+		point := source.point
+		dx := center.X - point.Position.X
+		dy := center.Y - point.Position.Y
+		dz := center.Z - point.Position.Z
+		if dx*dx+dy*dy+dz*dz <= point.Radius*point.Radius {
+			target = max(target, point.TargetTemp)
+		}
+	}
+	return target
 }
 
 func (e *Engine) Reset() error {
