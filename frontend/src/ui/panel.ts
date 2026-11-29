@@ -5,7 +5,9 @@ import {
     type HeatPoint,
     type HeatPointDraft,
     type HeatPointParams,
-    type Point3D,
+    type SurfacePoint,
+    type MaterialId,
+    type EnvironmentId,
 } from '../data/data';
 
 
@@ -15,18 +17,27 @@ export type Panel = {
     setActiveShape(shape: Shape): void;
 
     setHeatPoints(points: HeatPoint[], selectedIds: Set<number>): void;
-    setPickedPosition(position: Point3D): void;
+    setPickedPosition(position: SurfacePoint): void;
+    setCheckStatus(text: string): void;
+    showDestructionWarning(text: string): void;
+    setRunning(running: boolean): void;
+    setStopwatch(seconds: number): void;
 };
 
 export function createPanel(options: {
     onShapeChange: (shape: Shape) => void;
     onAmbientChange: (celsius: number) => void;
+    onPhysicsChange: (materialId: MaterialId, environmentId: EnvironmentId) => void;
     onHeatPointToggle: (id: number) => void;
     onHeatPointSave: (params: HeatPointParams) => void;
+    onHeatPointRemove: (id: number) => void;
     onPickStart: () => void;
     onPickCancel: () => void;
     onDraftChange: (draft: HeatPointDraft | null) => void;
     onCutChange: (percent: number) => void;
+    onCheck: () => void;
+    onPlay: () => void;
+    onPause: () => void;
 }): Panel {
     const element = document.createElement('aside');
     element.classList.add('side-panel');
@@ -129,7 +140,7 @@ export function createPanel(options: {
     // функционал меню
     let menuOpen = false;
     let picking = false; // ждём клика по фигуре
-    let position: Point3D | null = null; // выбранная позиция
+    let position: SurfacePoint | null = null; // выбранная позиция
 
     function updateMenu() {
         menu.classList.toggle('open', menuOpen);
@@ -232,11 +243,58 @@ export function createPanel(options: {
 
     ambientInput.addEventListener('input', () => {
         ambientLabel.textContent = `Температура: ${ambientInput.value} °C`;
+    });
+
+    ambientInput.addEventListener('change', () => {
+        ambientLabel.textContent = `Температура: ${ambientInput.value} °C`;
         options.onAmbientChange(Number(ambientInput.value));
     });
 
     ambientBox.append(ambientLabel, ambientInput);
     ambientSection.append(ambientTitle, ambientBox);
+    // Материал и окружающая среда (значения соответствуют Simulator API).
+    const physicsSection = document.createElement('section');
+    const physicsTitle = document.createElement('h3');
+    physicsTitle.textContent = 'Физические параметры';
+
+    const materialLabel = document.createElement('label');
+    materialLabel.classList.add('slider-label');
+    materialLabel.textContent = 'Материал';
+    const materialSelect = document.createElement('select');
+    materialSelect.classList.add('control-button');
+    materialSelect.style.width = '100%';
+    const materials: [MaterialId, string][] = [
+        ['aluminum', 'Алюминий'], ['copper', 'Медь'], ['iron', 'Железо'],
+        ['nickel', 'Никель'], ['platinum', 'Платина'], ['gold', 'Золото'],
+        ['silver', 'Серебро'], ['lead', 'Свинец'], ['magnesium', 'Магний'],
+        ['zinc', 'Цинк'], ['glass', 'Стекло'], ['concrete', 'Бетон'], ['granite', 'Гранит'],
+    ];
+    for (const [value, label] of materials) {
+        const option = document.createElement('option');
+        option.value = value;
+        option.textContent = label;
+        materialSelect.append(option);
+    }
+    materialSelect.value = 'aluminum';
+
+    const environmentLabel = document.createElement('label');
+    environmentLabel.classList.add('slider-label');
+    environmentLabel.textContent = 'Среда';
+    const environmentSelect = document.createElement('select');
+    environmentSelect.classList.add('control-button');
+    environmentSelect.style.width = '100%';
+    for (const [value, label] of [['air', 'Воздух'], ['vacuum', 'Вакуум']] as [EnvironmentId, string][]) {
+        const option = document.createElement('option');
+        option.value = value;
+        option.textContent = label;
+        environmentSelect.append(option);
+    }
+    environmentSelect.value = 'air';
+    const applyPhysics = () => options.onPhysicsChange(materialSelect.value as MaterialId, environmentSelect.value as EnvironmentId);
+    materialSelect.addEventListener('change', applyPhysics);
+    environmentSelect.addEventListener('change', applyPhysics);
+    physicsSection.append(physicsTitle, materialLabel, materialSelect, environmentLabel, environmentSelect);
+
     //форма фигуры
 
     const shapeSection = document.createElement('section');
@@ -287,8 +345,93 @@ export function createPanel(options: {
     cutBox.append(cutLabel, cutInput);
     cutSection.append(cutTitle, cutBox);
 
+    // проверка
+    const checkSection = document.createElement('section');
+    checkSection.style.marginTop = '20px';
+
+    const simRow = document.createElement('div');
+    simRow.classList.add('button-row');
+    simRow.style.marginBottom = '8px';
+
+    const playButton = document.createElement('button');
+    playButton.textContent = 'Пуск';
+    playButton.classList.add('control-button');
+    playButton.addEventListener('click', () => options.onPlay());
+
+    const pauseButton = document.createElement('button');
+    pauseButton.textContent = 'Пауза';
+    pauseButton.classList.add('control-button');
+    pauseButton.disabled = true;
+    pauseButton.addEventListener('click', () => options.onPause());
+
+    simRow.append(playButton, pauseButton);
+
+    const checkButton = document.createElement('button');
+    checkButton.textContent = 'Проверить';
+    checkButton.classList.add('control-button');
+    checkButton.style.width = '100%';
+    checkButton.style.textAlign = 'center';
+    checkButton.addEventListener('click', () => options.onCheck());
+
+    const stopwatchSection = document.createElement('div');
+    stopwatchSection.style.margin = '10px 0';
+    const stopwatchLabel = document.createElement('div');
+    stopwatchLabel.classList.add('slider-label');
+    stopwatchLabel.textContent = 'Время симуляции';
+    const stopwatchValue = document.createElement('div');
+    stopwatchValue.textContent = '00:00.0';
+    stopwatchValue.style.fontSize = '1.35rem';
+    stopwatchValue.style.fontVariantNumeric = 'tabular-nums';
+    stopwatchValue.style.fontWeight = '600';
+    stopwatchSection.append(stopwatchLabel, stopwatchValue);
+
+    const checkStatus = document.createElement('div');
+    checkStatus.classList.add('hint');
+    checkStatus.style.marginTop = '8px';
+
+    // Предупреждение о разрушении материала.
+    const warningOverlay = document.createElement('div');
+    warningOverlay.style.cssText = [
+        'position:fixed', 'inset:0', 'z-index:10000', 'display:none',
+        'align-items:center', 'justify-content:center',
+        'background:rgba(0,0,0,.7)', 'padding:20px',
+    ].join(';');
+
+    const warningDialog = document.createElement('div');
+    warningDialog.setAttribute('role', 'alertdialog');
+    warningDialog.setAttribute('aria-modal', 'true');
+    warningDialog.style.cssText = [
+        'max-width:420px', 'width:100%', 'padding:24px',
+        'border:1px solid #d97706', 'border-radius:10px',
+        'background:#202020', 'color:#fff',
+        'box-shadow:0 12px 40px rgba(0,0,0,.45)',
+    ].join(';');
+
+    const warningTitle = document.createElement('h3');
+    warningTitle.textContent = 'Разрушение материала';
+    warningTitle.style.marginTop = '0';
+
+    const warningText = document.createElement('p');
+    warningText.style.whiteSpace = 'pre-wrap';
+
+    const warningClose = document.createElement('button');
+    warningClose.textContent = 'Понятно';
+    warningClose.classList.add('control-button');
+    warningClose.addEventListener('click', () => {
+        warningOverlay.style.display = 'none';
+    });
+
+    warningDialog.append(warningTitle, warningText, warningClose);
+    warningOverlay.append(warningDialog);
+    warningOverlay.addEventListener('click', (event) => {
+        if (event.target === warningOverlay) warningOverlay.style.display = 'none';
+    });
+    document.body.append(warningOverlay);
+
+    checkSection.append(simRow, stopwatchSection, checkButton, checkStatus);
+
     // сборка
-    element.append(pointsSection, ambientSection, shapeSection, cutSection);
+    element.append(pointsSection, ambientSection, physicsSection, shapeSection, cutSection, checkSection);
 
     const toggleButton = document.createElement('button');
     toggleButton.classList.add('panel-toggle');
@@ -314,12 +457,24 @@ export function createPanel(options: {
             }
 
             for (const point of points) {
+                const row = document.createElement('div');
+                row.classList.add('button-row');
+
                 const button = document.createElement('button');
                 button.textContent = `${point.name}: ${point.temperature} °C, радиус ${point.radius}`;
                 button.classList.add('control-button');
                 button.classList.toggle('active', selectedIds.has(point.id));
                 button.addEventListener('click', () => options.onHeatPointToggle(point.id));
-                pointList.append(button);
+
+                const removeButton = document.createElement('button');
+                removeButton.textContent = '✕';
+                removeButton.title = 'Удалить точку';
+                removeButton.classList.add('control-button');
+                removeButton.style.flex = '0 0 auto';
+                removeButton.addEventListener('click', () => options.onHeatPointRemove(point.id));
+
+                row.append(button, removeButton);
+                pointList.append(row);
             }
         },
 
@@ -327,6 +482,30 @@ export function createPanel(options: {
             picking = false;
             position = picked;
             updateMenu();
+        },
+
+        setCheckStatus(text) {
+            checkStatus.textContent = text;
+        },
+
+        showDestructionWarning(text) {
+            warningText.textContent = text;
+            warningOverlay.style.display = 'flex';
+            warningClose.focus();
+        },
+
+        setStopwatch(seconds) {
+            const safe = Math.max(0, Number.isFinite(seconds) ? seconds : 0);
+            const minutes = Math.floor(safe / 60);
+            const wholeSeconds = Math.floor(safe % 60);
+            const tenths = Math.floor((safe % 1) * 10);
+            stopwatchValue.textContent = `${String(minutes).padStart(2, '0')}:${String(wholeSeconds).padStart(2, '0')}.${tenths}`;
+        },
+
+        setRunning(running) {
+            playButton.disabled = running;
+            pauseButton.disabled = !running;
+            playButton.classList.toggle('active', running);
         },
     };
 }
