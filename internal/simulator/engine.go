@@ -11,7 +11,7 @@ type Engine struct {
 	grid         GridSpec
 	solidMask    []uint8
 	physics      PhysicsParams
-	temperatures []float32
+	temperatures []float64
 
 	time    float64 // seconds
 	failure *FailureEvent
@@ -33,7 +33,7 @@ func (e *Engine) Init(shape ShapeData) error {
 	if shape.Grid.LengthX <= 0 ||
 		shape.Grid.LengthY <= 0 ||
 		shape.Grid.LengthZ <= 0 ||
-		shape.Grid.CellSize <= 0 {
+		!positiveFinite(shape.Grid.CellSize) {
 		return fmt.Errorf("invalid grid dimensions")
 	}
 
@@ -53,6 +53,7 @@ func (e *Engine) Init(shape ShapeData) error {
 		return fmt.Errorf("cannot initialize engine while running")
 	}
 
+	*e = *NewEngine()
 	e.state = Ready
 	e.grid = shape.Grid
 	e.solidMask = append([]uint8(nil), shape.SolidMask...)
@@ -75,20 +76,20 @@ func (e *Engine) SetPhysicsParams(params PhysicsParams) error {
 		return fmt.Errorf("unknown environment: %q", params.EnvironmentID)
 	}
 
-	if params.InitialTemp <= 0 {
+	if !positiveFinite(params.InitialTemp) {
 		return fmt.Errorf("initial temperature must be positive")
 	}
 
-	if params.AmbientTemp <= 0 {
+	if !positiveFinite(params.AmbientTemp) {
 		return fmt.Errorf("ambient temperature must be positive")
 	}
 
-	temperatures := make([]float32, len(e.solidMask))
+	temperatures := make([]float64, len(e.solidMask))
 	for i, solid := range e.solidMask {
 		if solid != 0 {
-			temperatures[i] = float32(params.InitialTemp)
+			temperatures[i] = params.InitialTemp
 		} else {
-			temperatures[i] = float32(params.AmbientTemp)
+			temperatures[i] = params.AmbientTemp
 		}
 	}
 
@@ -105,18 +106,18 @@ func (e *Engine) AddHeatPoint(point HeatPoint) (int, error) {
 		return 0, fmt.Errorf("cannot add heat point in state %d", e.state)
 	}
 
-	if point.Radius < e.grid.CellSize {
+	if !positiveFinite(point.Radius) || point.Radius < e.grid.CellSize {
 		return 0, fmt.Errorf(
 			"heat point radius must be at least %g",
 			e.grid.CellSize,
 		)
 	}
 
-	if point.Duration <= 0 {
+	if !positiveFinite(point.Duration) {
 		return 0, fmt.Errorf("heat point duration must be positive")
 	}
 
-	if point.TargetTemp <= 0 {
+	if !positiveFinite(point.TargetTemp) {
 		return 0, fmt.Errorf("target temperature in kelvins must be positive")
 	}
 
@@ -143,74 +144,6 @@ func (e *Engine) RemoveHeatPoint(id int) error {
 	return nil
 }
 
-func (e *Engine) SimulateNext(duration float64) (*FailureEvent, error) {
-	if e.state != Ready && e.state != Running {
-		return nil, fmt.Errorf("cannot simulate in state %d", e.state)
-	}
-	if len(e.temperatures) != len(e.solidMask) || len(e.temperatures) == 0 {
-		return nil, fmt.Errorf("physics parameters are not set")
-	}
-	if duration <= 0 || math.IsNaN(duration) || math.IsInf(duration, 0) {
-		return nil, fmt.Errorf("step duration must be positive and finite")
-	}
-
-	grid := e.grid
-	next := make([]float32, len(e.temperatures))
-	directions := [...][3]int{{-1, 0, 0}, {1, 0, 0}, {0, -1, 0}, {0, 1, 0}, {0, 0, -1}, {0, 0, 1}}
-	for i, current := range e.temperatures {
-		x := i % grid.LengthX
-		y := i / grid.LengthX % grid.LengthY
-		z := i / (grid.LengthX * grid.LengthY)
-		center := Point3D{
-			X: (float64(x) + 0.5) * grid.CellSize,
-			Y: (float64(y) + 0.5) * grid.CellSize,
-			Z: (float64(z) + 0.5) * grid.CellSize,
-		}
-		if target := e.heatTargetAt(center); target > 0 {
-			next[i] = max(current, min(current+2, float32(target)))
-			continue
-		}
-
-		hottest := current
-		for _, d := range directions {
-			nx, ny, nz := x+d[0], y+d[1], z+d[2]
-			if nx < 0 || nx >= grid.LengthX || ny < 0 || ny >= grid.LengthY || nz < 0 || nz >= grid.LengthZ {
-				continue
-			}
-			neighbor := nx + grid.LengthX*(ny+grid.LengthY*nz)
-			hottest = max(hottest, e.temperatures[neighbor])
-		}
-		next[i] = min(current+1, hottest)
-	}
-
-	for id, source := range e.heatPoints {
-		source.remaining -= duration
-		if source.remaining <= 0 {
-			delete(e.heatPoints, id)
-		} else {
-			e.heatPoints[id] = source
-		}
-	}
-	e.temperatures = next
-	e.time += duration
-	e.state = Running
-	return nil, nil
-}
-
-func (e *Engine) heatTargetAt(center Point3D) float64 {
-	var target float64
-	for _, source := range e.heatPoints {
-		point := source.point
-		dx := center.X - point.Position.X
-		dy := center.Y - point.Position.Y
-		dz := center.Z - point.Position.Z
-		if dx*dx+dy*dy+dz*dz <= point.Radius*point.Radius {
-			target = max(target, point.TargetTemp)
-		}
-	}
-	return target
-}
-
 func (e *Engine) Reset() error {
 	if e.state == Uninitialized {
 		return fmt.Errorf("engine is not initialized")
@@ -222,9 +155,9 @@ func (e *Engine) Reset() error {
 
 	for i, solid := range e.solidMask {
 		if solid != 0 {
-			e.temperatures[i] = float32(e.physics.InitialTemp)
+			e.temperatures[i] = e.physics.InitialTemp
 		} else {
-			e.temperatures[i] = float32(e.physics.AmbientTemp)
+			e.temperatures[i] = e.physics.AmbientTemp
 		}
 	}
 
@@ -259,9 +192,13 @@ func (e *Engine) GetGridView() (GridView, error) {
 		return GridView{}, fmt.Errorf("physics parameters are not set")
 	}
 
+	data := make([]float32, len(e.temperatures))
+	for i, t := range e.temperatures {
+		data[i] = float32(t)
+	}
 	return GridView{
 		Grid:      e.grid,
-		Data:      append([]float32(nil), e.temperatures...),
+		Data:      data,
 		SolidMask: append([]uint8(nil), e.solidMask...),
 	}, nil
 }
@@ -287,7 +224,7 @@ func (e *Engine) GetRenderSnapshot(stride int) (RenderSnapshot, error) {
 		for y := 0; y < e.grid.LengthY; y += stride {
 			for x := 0; x < e.grid.LengthX; x += stride {
 				index := x + e.grid.LengthX*(y+e.grid.LengthY*z)
-				data = append(data, e.temperatures[index])
+				data = append(data, float32(e.temperatures[index]))
 				solidMask = append(solidMask, e.solidMask[index])
 			}
 		}
@@ -337,7 +274,7 @@ func (e *Engine) interpolateTemperature(position Point3D) float64 {
 
 	temperature := func(x, y, z int) float64 {
 		index := x + e.grid.LengthX*(y+e.grid.LengthY*z)
-		return float64(e.temperatures[index])
+		return e.temperatures[index]
 	}
 
 	c000 := temperature(x0, y0, z0)
@@ -364,24 +301,8 @@ func (e *Engine) interpolateTemperature(position Point3D) float64 {
 }
 
 func isValidMaterial(id MaterialID) bool {
-	switch id {
-	case MaterialAluminum,
-		MaterialCopper,
-		MaterialIron,
-		MaterialNickel,
-		MaterialPlatinum,
-		MaterialGold,
-		MaterialSilver,
-		MaterialLead,
-		MaterialMagnesium,
-		MaterialZinc,
-		MaterialGlass,
-		MaterialConcrete,
-		MaterialGranite:
-		return true
-	default:
-		return false
-	}
+	_, ok := solidDiffusivity[id]
+	return ok
 }
 
 func isValidEnvironment(id EnvironmentID) bool {
