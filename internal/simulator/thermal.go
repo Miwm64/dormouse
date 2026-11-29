@@ -1,6 +1,7 @@
 package simulator
 
 import (
+	"fmt"
 	"math"
 	"slices"
 	"sort"
@@ -10,6 +11,7 @@ const (
 	MaterialPlastic     MaterialID = "plastic"
 	MaterialWood        MaterialID = "wood"
 	freezingPointKelvin            = 273.15
+	gravity                        = 9.81
 )
 
 // температуропроводность
@@ -221,11 +223,78 @@ func conductivityAt(material MaterialID, temperature float64) (float64, bool) {
 	return interpolateCurve(solidConductivity[material], 100, temperature)
 }
 
-// conductionStepLimit returns the report's interior stability limit in seconds.
+// conductionStepLimit returns interior stability limit in seconds.
 func conductionStepLimit(material MaterialID, cellSize float64) (float64, bool) {
 	curve := solidDiffusivity[material]
 	if len(curve) == 0 || !(cellSize > 0) || math.IsInf(cellSize, 0) {
 		return 0, false
 	}
 	return cellSize * cellSize / (6 * slices.Max(curve) * 1e-6), true
+}
+
+type faceOrientation uint8
+
+const (
+	verticalFace faceOrientation = iota
+	upwardFace
+	downwardFace
+)
+
+func nusseltNumber(face faceOrientation, rayleigh, prandtl float64, hotSurface bool) float64 {
+	if rayleigh < 1708 {
+		return 1
+	}
+	if face == verticalFace {
+		correction := math.Pow(1+math.Pow(0.492/prandtl, 9.0/16), 8.0/27)
+		base := 0.825 + 0.387*math.Pow(rayleigh, 1.0/6)/correction
+		return base * base
+	}
+
+	if (face == upwardFace) == hotSurface {
+		if rayleigh <= 1e7 {
+			return 0.54 * math.Pow(rayleigh, 0.25)
+		}
+		return 0.15 * math.Cbrt(rayleigh)
+	}
+	return 0.27 * math.Pow(rayleigh, 0.25)
+}
+
+func radiationCoefficient(surface, ambient, emissivity float64) float64 {
+	const stefanBoltzmann = 5.67e-8
+	return emissivity * stefanBoltzmann * (surface + ambient) * (surface*surface + ambient*ambient)
+}
+
+// Temperatures are kelvin, length is metres, and emissivity is in [0, 1].
+func faceHeatTransfer(environment EnvironmentID, face faceOrientation, surface, ambient, cellSize, emissivity float64) (float64, error) {
+	if !(surface > 0 && ambient > 0 && cellSize > 0 && emissivity >= 0 && emissivity <= 1) ||
+		math.IsInf(surface, 0) || math.IsInf(ambient, 0) || math.IsInf(cellSize, 0) || face > downwardFace {
+		return 0, fmt.Errorf("invalid surface heat-transfer parameters")
+	}
+
+	radiation := radiationCoefficient(surface, ambient, emissivity)
+	switch environment {
+	case EnvironmentVacuum:
+		return radiation, nil
+	case EnvironmentAir:
+	default:
+		return 0, fmt.Errorf("unknown environment: %q", environment)
+	}
+
+	film := (surface + ambient) / 2
+	conductivity, ok := interpolateCurve(dryAir.conductivity, 100, film)
+	if !ok {
+		return 0, fmt.Errorf("film temperature %g K outside dry-air table", film)
+	}
+
+	viscosity, _ := interpolateCurve(dryAir.viscosity, 100, film)
+	prandtl, _ := interpolateCurve(dryAir.prandtl, 100, film)
+	viscosity *= 1e-6
+	airDiffusivity := viscosity / prandtl
+	rayleigh := gravity * math.Abs(surface-ambient) * cellSize * cellSize * cellSize / (film * viscosity * airDiffusivity)
+	nusselt := nusseltNumber(face, rayleigh, prandtl, surface > ambient)
+	return radiation + nusselt*conductivity/cellSize, nil
+}
+
+func cellTemperatureRate(current, ambient, neighborDifferenceSum, surfaceWeight, diffusivity, cellSize float64) float64 {
+	return diffusivity / (cellSize * cellSize) * (neighborDifferenceSum + surfaceWeight*(ambient-current))
 }
