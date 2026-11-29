@@ -4,6 +4,25 @@ export const T_MIN = -100; // °C: всё холоднее показывает�
 export const T_MAX = 1700; // °C: всё горячее показывается как 1700
 const KELVIN = 273.15;
 
+// ---------- Точки нагрева (типы) ----------
+// На фронте: температура в °C, координаты и размеры в ячейках сетки
+// (1 ячейка = 1 единица 3D-сцены).
+// Для Go переводить так: метры = ячейки * cellSize, кельвины = °C + 273.15.
+
+/** Точка в 3D (в ячейках сетки). */
+export type Point3D = { x: number; y: number; z: number };
+
+/** Что пользователь задаёт для точки нагрева. */
+export type HeatPointParams = {
+  temperature: number; // °C
+  radius: number;      // в ячейках
+  position: Point3D;   // где «ткнули» на фигуре
+};
+
+export type HeatPoint = HeatPointParams & { id: number; name: string };
+
+export type HeatPointDraft = Omit<HeatPointParams, 'position'> & { position: Point3D | null };
+
 const USE_FAKE = true; // true = заглушка, false = настоящий бек (Simulator)
 
 //заглушка

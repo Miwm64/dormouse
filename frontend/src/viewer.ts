@@ -2,12 +2,26 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { makePaletteTexture } from './ui/palette';
 import { makeGeometry, type Shape } from './data/shapes';
-import type { GridData } from './data/data';
+import type { GridData, Point3D } from './data/data';
+
+export type Marker = {
+    position: Point3D;
+    radius: number; // в ячейках
+    state: 'saved' | 'selected' | 'preview';
+};
 
 export type Viewer = {
     showShape(shape: Shape, data: GridData): void;
 
     updateTemperatures(bytes: Uint8Array): void;
+
+    setMarkers(markers: Marker[]): void;
+
+    /** Ждать клика по фигуре. После первого клика вызовет onPick и сам выключится. */
+    startPicking(onPick: (point: Point3D) => void): void;
+
+    /** Выключить режим выбора точки. */
+    stopPicking(): void;
 };
 
 export function createViewer(container: HTMLElement): Viewer {
@@ -66,6 +80,53 @@ export function createViewer(container: HTMLElement): Viewer {
     const figure = new THREE.Mesh(new THREE.BufferGeometry(), material);
     scene.add(figure);
 
+    const markerGeometry = new THREE.SphereGeometry(1, 24, 16);
+    const markerMaterials: Record<Marker['state'], THREE.MeshBasicMaterial> = {
+        saved: new THREE.MeshBasicMaterial({ color: 0xbbbbbb, transparent: true, opacity: 0.35, depthWrite: false }),
+        selected: new THREE.MeshBasicMaterial({ color: 0xff8a3d, transparent: true, opacity: 0.7, depthWrite: false }),
+        preview: new THREE.MeshBasicMaterial({ color: 0x3ddcff, transparent: true, opacity: 0.6, depthWrite: false }),
+    };
+    const markerGroup = new THREE.Group();
+    scene.add(markerGroup);
+
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    let pickCallback: ((point: Point3D) => void) | null = null;
+    let downX = 0;
+    let downY = 0;
+
+    renderer.domElement.addEventListener('pointerdown', (event) => {
+        downX = event.clientX;
+        downY = event.clientY;
+    });
+
+    renderer.domElement.addEventListener('pointerup', (event) => {
+        if (!pickCallback || event.button !== 0) return;
+        // если мышь заметно сдвинули, это было вращение камеры, а не клик
+        if (Math.hypot(event.clientX - downX, event.clientY - downY) > 5) return;
+
+        const rect = renderer.domElement.getBoundingClientRect();
+        pointer.set(
+            ((event.clientX - rect.left) / rect.width) * 2 - 1,
+            -((event.clientY - rect.top) / rect.height) * 2 + 1,
+        );
+        raycaster.setFromCamera(pointer, camera);
+
+        const hit = raycaster.intersectObject(figure)[0];
+        if (!hit) return; // кликнули мимо фигуры: ждём дальше
+
+        const callback = pickCallback;
+        stopPicking();
+        // фигура стоит так, что её «коробка» это 0..lengthX и т.д.,
+        // поэтому мировые координаты совпадают с номерами ячеек
+        callback({ x: hit.point.x, y: hit.point.y, z: hit.point.z });
+    });
+
+    function stopPicking() {
+        pickCallback = null;
+        renderer.domElement.style.cursor = '';
+    }
+
     let texture: THREE.Data3DTexture | null = null;
     let textureBytes: Uint8Array | null = null;
     let cameraPlaced = false;
@@ -115,5 +176,22 @@ export function createViewer(container: HTMLElement): Viewer {
             textureBytes.set(bytes);
             texture.needsUpdate = true;
         },
+
+        setMarkers(markers) {
+            markerGroup.clear();
+            for (const marker of markers) {
+                const mesh = new THREE.Mesh(markerGeometry, markerMaterials[marker.state]);
+                mesh.position.set(marker.position.x, marker.position.y, marker.position.z);
+                mesh.scale.setScalar(marker.radius);
+                markerGroup.add(mesh);
+            }
+        },
+
+        startPicking(onPick) {
+            pickCallback = onPick;
+            renderer.domElement.style.cursor = 'crosshair';
+        },
+
+        stopPicking,
     };
 }

@@ -8,7 +8,7 @@ body {
 }
 
 canvas {
-    display: block;
+    display: block; /*под холстом пустая полоска*/
 }
 .layout {
     --panel-width: max(20vw, 220px);
@@ -42,15 +42,34 @@ canvas {
 }
 
 .side-panel h2 {
-    margin: 0 0 12px;
+  margin: 0 0 4px;
     font-size: 16px;
     font-weight: 600;
 }
 
-.shape-list {
-    display: flex;
+.side-panel h3 {
+  margin: 20px 0 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #9a9aa5;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.shape-list,
+.point-list {
+  display: flex;
     flex-direction: column;
     gap: 8px;
+}
+
+.point-list {
+  margin-bottom: 8px;
+}
+
+.hint {
+  font-size: 13px;
+  color: #888;
 }
 
 .control-button {
@@ -69,12 +88,64 @@ canvas {
     background: #35353d;
 }
 
+.control-button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.control-button:disabled:hover {
+  background: #2a2a30;
+}
+
 .control-button.active {
     color: #111;
     background: #ff8a3d;
     border-color: #ff8a3d;
 }
 
+.point-menu {
+  display: none;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 8px;
+  padding: 12px;
+  background: #24242a;
+  border: 1px solid #3a3a42;
+  border-radius: 8px;
+}
+
+.point-menu.open {
+  display: flex;
+}
+
+.menu-title {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.button-row {
+  display: flex;
+  gap: 8px;
+}
+
+.button-row .control-button {
+  flex: 1;
+  text-align: center;
+}
+
+/* ---------- Ползунки ---------- */
+.slider-label {
+  margin-bottom: 6px;
+  font-size: 13px;
+}
+
+.slider input[type="range"] {
+  width: 100%;
+  margin: 0;
+  accent-color: #ff8a3d;
+}
+
+/* ---------- Кнопка показать / скрыть панель ---------- */
 .panel-toggle {
     position: absolute;
     top: 16px;
