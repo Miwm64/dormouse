@@ -26,6 +26,7 @@ export function createPanel(options: {
     onPickStart: () => void;
     onPickCancel: () => void;
     onDraftChange: (draft: HeatPointDraft | null) => void;
+    onCutChange: (percent: number) => void;
 }): Panel {
     const element = document.createElement('aside');
     element.classList.add('side-panel');
@@ -75,7 +76,7 @@ export function createPanel(options: {
     temperatureInput.type = 'range';
     temperatureInput.min = String(T_MIN);
     temperatureInput.max = String(T_MAX);
-    temperatureInput.step = '10';
+    temperatureInput.step = '1';
     temperatureInput.value = '800';
 
     temperatureBox.append(temperatureLabel, temperatureInput);
@@ -224,8 +225,8 @@ export function createPanel(options: {
 
     const ambientInput = document.createElement('input');
     ambientInput.type = 'range';
-    ambientInput.min = '-50';
-    ambientInput.max = '50';
+    ambientInput.min = String(T_MIN);
+    ambientInput.max = String(T_MAX);
     ambientInput.step = '1';
     ambientInput.value = '20';
 
@@ -258,8 +259,36 @@ export function createPanel(options: {
 
     shapeSection.append(shapeTitle, shapeList);
 
+    //сечение по y
+    const cutSection = document.createElement('section');
+
+    const cutTitle = document.createElement('h3');
+    cutTitle.textContent = 'Сечение';
+
+    const cutBox = document.createElement('div');
+    cutBox.classList.add('slider');
+
+    const cutLabel = document.createElement('div');
+    cutLabel.classList.add('slider-label');
+    cutLabel.textContent = 'Срез по высоте (y): 100 %';
+
+    const cutInput = document.createElement('input');
+    cutInput.type = 'range';
+    cutInput.min = '0';
+    cutInput.max = '100';
+    cutInput.step = '1';
+    cutInput.value = '100';
+
+    cutInput.addEventListener('input', () => {
+        cutLabel.textContent = `Срез по высоте (y): ${cutInput.value} %`;
+        options.onCutChange(Number(cutInput.value));
+    });
+
+    cutBox.append(cutLabel, cutInput);
+    cutSection.append(cutTitle, cutBox);
+
     // сборка
-    element.append(pointsSection, ambientSection, shapeSection);
+    element.append(pointsSection, ambientSection, shapeSection, cutSection);
 
     const toggleButton = document.createElement('button');
     toggleButton.classList.add('panel-toggle');
