@@ -1,0 +1,341 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { makePaletteTexture } from './ui/palette';
+import { makeGeometry, isInside, type Shape } from './data/shapes';
+import type { GridData, Point3D } from './data/data';
+import { MAX_MARKERS, figureVertex, figureFragment, capVertex, capFragment } from './shaders';
+
+export type Marker = {
+    position: Point3D;
+    radius: number; // в ячейках
+    state: 'saved' | 'selected' | 'preview';
+};
+
+export type Viewer = {
+    showShape(shape: Shape, data: GridData): void;
+
+    updateTemperatures(bytes: Uint8Array): void;
+
+    // пятна точек нагрева (прежние заменяются)
+    setMarkers(markers: Marker[]): void;
+
+    //срез
+    setCut(fraction: number): void;
+
+    /** Ждать клика по фигуре или по срезу. После первого клика вызовет onPick и сам выключится. */
+    startPicking(onPick: (point: Point3D) => void): void;
+
+    /** Выключить режим выбора точки. */
+    stopPicking(): void;
+
+    /** Изменить оформление фона и сетки сцены. */
+    setTheme(theme: 'dark' | 'light'): void;
+};
+
+// Цвет пятна: красный, зелёный, синий, насколько заметно (всё от 0 до 1)
+const MARKER_COLORS: Record<Marker['state'], [number, number, number, number]> = {
+    saved: [0.73, 0.73, 0.73, 0.5],
+    selected: [1.0, 0.54, 0.24, 0.8],
+    preview: [0.24, 0.86, 1.0, 0.7],
+};
+
+export function createViewer(container: HTMLElement): Viewer {
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x111419); //фон 0x111111 - чёрный
+    //scene.add(new THREE.AxesHelper(200));
+
+    // Сетка под фигурой; её размер и положение обновляются в showShape().
+    const gridHelper = new THREE.GridHelper(1, 100, 0x68737d, 0x414b55);
+    gridHelper.position.y = -0.02;
+
+    // Плавное затухание сетки по расстоянию до камеры. Сетка остаётся
+    // в мировых координатах, поэтому при движении камеры снова проявляется.
+    const gridFadeUniforms = {
+        uGridFadeStart: { value: 10 },
+        uGridFadeEnd: { value: 20 },
+    };
+    const gridMaterialsForFade = Array.isArray(gridHelper.material)
+        ? gridHelper.material
+        : [gridHelper.material];
+    for (const material of gridMaterialsForFade) {
+        material.transparent = true;
+        material.depthWrite = false;
+        material.onBeforeCompile = (shader) => {
+            shader.uniforms.uGridFadeStart = gridFadeUniforms.uGridFadeStart;
+            shader.uniforms.uGridFadeEnd = gridFadeUniforms.uGridFadeEnd;
+            shader.vertexShader = shader.vertexShader.replace(
+                '#include <common>',
+                '#include <common>\nvarying vec3 vGridWorldPosition;'
+            ).replace(
+                '#include <begin_vertex>',
+                '#include <begin_vertex>\nvGridWorldPosition = (modelMatrix * vec4(transformed, 1.0)).xyz;'
+            );
+            shader.fragmentShader = shader.fragmentShader.replace(
+                '#include <common>',
+                '#include <common>\nvarying vec3 vGridWorldPosition;\nuniform float uGridFadeStart;\nuniform float uGridFadeEnd;'
+            ).replace(
+                '#include <color_fragment>',
+                '#include <color_fragment>\nfloat gridCameraDistance = length(vGridWorldPosition.xz - cameraPosition.xz);\nfloat gridFade = 1.0 - smoothstep(uGridFadeStart, uGridFadeEnd, gridCameraDistance);\ndiffuseColor.a *= gridFade;'
+            );
+        };
+        material.customProgramCacheKey = () => 'grid-distance-fade-v1';
+        material.needsUpdate = true;
+    }
+    scene.add(gridHelper);
+
+
+
+    //1 - временное, настоящее ставится в ResizeObserver
+    const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 1000);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    container.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+
+    new ResizeObserver(([entry]) => {
+        const { width, height } = entry.contentRect;
+        if (width === 0 || height === 0) return;
+        renderer.setSize(width, height);
+        camera.aspect = width / height;
+        camera.updateProjectionMatrix();
+        renderer.render(scene, camera);
+    }).observe(container);
+
+    // Форма среза: картинка 256 x 256 «в этой точке плоскости есть тело или нет».
+    // Считается по той же функции isInside, что и маска для бека, поэтому крышка
+    // совпадает с самой фигурой, а не со ступенчатой сеткой ячеек.
+    const CAP_SIZE = 256;
+    const capBytes = new Uint8Array(CAP_SIZE * CAP_SIZE);
+    const capMask = new THREE.DataTexture(capBytes, CAP_SIZE, CAP_SIZE, THREE.RedFormat, THREE.UnsignedByteType);
+    // линейная выборка слегка расширяет край, это закрывает щели между крышкой и стенками
+    capMask.minFilter = THREE.LinearFilter;
+    capMask.magFilter = THREE.LinearFilter;
+    capMask.unpackAlignment = 1;
+
+    // Значения для шейдеров: общие у фигуры и плоскости среза
+    const uniforms = {
+        uData: { value: null as THREE.Data3DTexture | null },
+        uCapMask: { value: capMask },
+        uPalette: { value: makePaletteTexture() },
+        uSize: { value: new THREE.Vector3(1, 1, 1) },
+        uCut: { value: 1 }, //по y
+        uMarkerPos: { value: Array.from({ length: MAX_MARKERS }, () => new THREE.Vector4()) },
+        uMarkerColor: { value: Array.from({ length: MAX_MARKERS }, () => new THREE.Vector4()) },
+        uMarkerCount: { value: 0 },
+    };
+
+    const material = new THREE.ShaderMaterial({
+        side: THREE.DoubleSide, // рисуем обе стороны граней, чтобы не зависеть от порядка вершин
+        uniforms,
+        vertexShader: figureVertex,
+        fragmentShader: figureFragment,
+    });
+
+    const figure = new THREE.Mesh(new THREE.BufferGeometry(), material);
+    scene.add(figure);
+
+    // Плоскость среза
+    const capMaterial = new THREE.ShaderMaterial({
+        side: THREE.DoubleSide,
+        uniforms,
+        vertexShader: capVertex,
+        fragmentShader: capFragment,
+    });
+
+    const cap = new THREE.Mesh(new THREE.BufferGeometry(), capMaterial);
+    cap.visible = false; // пока нет среза - плоскость не нужна
+    scene.add(cap);
+
+    let currentShape: Shape = 'cube';
+    let cutFraction = 1;
+    let gridSize = { x: 1, y: 1, z: 1 }; // размеры сетки в ячейках
+
+    // Попадает ли точка (x, y, z) в фигуру (координаты в ячейках)
+    function isInsideFigure(x: number, y: number, z: number) {
+        return isInside(currentShape, x / gridSize.x, y / gridSize.y, z / gridSize.z);
+    }
+
+    // Пересчитывает форму среза для текущей высоты
+    function updateCapMask() {
+        for (let j = 0; j < CAP_SIZE; j++) {
+            for (let i = 0; i < CAP_SIZE; i++) {
+                const inside = isInside(currentShape, (i + 0.5) / CAP_SIZE, cutFraction, (j + 0.5) / CAP_SIZE);
+                capBytes[i + CAP_SIZE * j] = inside ? 255 : 0;
+            }
+        }
+        capMask.needsUpdate = true;
+    }
+
+    function placeCap() {
+        cap.visible = cutFraction < 1;
+        cap.position.set(gridSize.x / 2, cutFraction * gridSize.y, gridSize.z / 2);
+        if (cap.visible) updateCapMask();
+    }
+
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    let pickCallback: ((point: Point3D) => void) | null = null;
+    let downX = 0;
+    let downY = 0;
+
+    renderer.domElement.addEventListener('pointerdown', (event) => {
+        downX = event.clientX;
+        downY = event.clientY;
+    });
+
+    renderer.domElement.addEventListener('pointerup', (event) => {
+        if (!pickCallback || event.button !== 0) return;
+        // если мышь заметно сдвинули, это было вращение камеры, а не клик
+        if (Math.hypot(event.clientX - downX, event.clientY - downY) > 5) return;
+
+        const rect = renderer.domElement.getBoundingClientRect();
+        pointer.set(
+            ((event.clientX - rect.left) / rect.width) * 2 - 1,
+            -((event.clientY - rect.top) / rect.height) * 2 + 1,
+        );
+        raycaster.setFromCamera(pointer, camera);
+
+        // Что можно «ткнуть»
+        const cutY = cutFraction * gridSize.y;
+        const hit = raycaster
+            .intersectObjects(cap.visible ? [figure, cap] : [figure])
+            .find((h) =>
+                h.object === cap ? isInsideFigure(h.point.x, cutY, h.point.z) : h.point.y <= cutY + 1e-6,
+            );
+        if (!hit) return; // кликнули мимо фигуры: ждём дальше
+
+        const callback = pickCallback;
+        stopPicking();
+        // фигура стоит так, что её «коробка» это 0..lengthX и т.д.,
+        // поэтому мировые координаты совпадают с номерами ячеек
+        callback({ x: hit.point.x, y: hit.point.y, z: hit.point.z });
+    });
+
+    function stopPicking() {
+        pickCallback = null;
+        renderer.domElement.style.cursor = '';
+    }
+
+    let texture: THREE.Data3DTexture | null = null;
+    let textureBytes: Uint8Array | null = null;
+    let cameraPlaced = false;
+    let currentTheme: 'dark' | 'light' = 'dark';
+
+    function setTheme(theme: 'dark' | 'light') {
+        currentTheme = theme;
+        const dark = theme === 'dark';
+
+        scene.background = new THREE.Color(dark ? 0x111419 : 0xeaf2fb);
+
+        const gridMaterials = Array.isArray(gridHelper.material)
+            ? gridHelper.material
+            : [gridHelper.material];
+
+        // В разных версиях Three.js GridHelper может вернуть один материал
+        // или массив материалов. Проверяем наличие каждого перед обращением к color.
+        if (gridMaterials[0]?.color) {
+            // Более светлая основная линия заметна на тёмном фоне.
+            gridMaterials[0].color.set(dark ? 0xa9bacb : 0x7898b8);
+            gridMaterials[0].needsUpdate = true;
+        }
+        if (gridMaterials[1]?.color) {
+            gridMaterials[1].color.set(dark ? 0x65788d : 0xb5c9dc);
+            gridMaterials[1].needsUpdate = true;
+        }
+
+        renderer.render(scene, camera);
+    }
+
+    function animate() {
+        requestAnimationFrame(animate);
+        controls.update();
+        renderer.render(scene, camera);
+    }
+    animate();
+
+    return {
+        showShape(shape, { lengthX, lengthY, lengthZ, bytes }) {
+            texture?.dispose();
+
+            textureBytes = bytes.slice();
+            texture = new THREE.Data3DTexture(textureBytes, lengthX, lengthY, lengthZ);
+            texture.format = THREE.RedFormat;
+            texture.type = THREE.UnsignedByteType;
+            texture.minFilter = THREE.LinearFilter;
+            texture.magFilter = THREE.LinearFilter; //THREE.NearestFilter THREE.LinearFilter
+            texture.unpackAlignment = 1;
+            texture.needsUpdate = true;
+
+            uniforms.uData.value = texture;
+            uniforms.uSize.value.set(lengthX, lengthY, lengthZ);
+
+            currentShape = shape;
+            gridSize = { x: lengthX, y: lengthY, z: lengthZ };
+
+            // Сетка лежит под основанием фигуры и масштабируется под её габариты.
+            const gridLength = Math.max(lengthX, lengthZ);
+            // Дистанция затухания масштабируется вместе с размером модели.
+            const sceneScale = Math.max(lengthX, lengthY, lengthZ);
+            gridFadeUniforms.uGridFadeStart.value = Math.max(1, sceneScale * 1.5);
+            gridFadeUniforms.uGridFadeEnd.value = Math.max(2, sceneScale * 4);
+            gridHelper.scale.set(200, 1, 200);
+            gridHelper.position.set(lengthX / 2, -0.02, lengthZ / 2);
+            gridHelper.visible = true;
+            setTheme(currentTheme);
+
+            cap.geometry.dispose();
+            cap.geometry = new THREE.PlaneGeometry(lengthX, lengthZ).rotateX(-Math.PI / 2); // горизонтальная
+            placeCap();
+
+            figure.geometry.dispose();
+            figure.geometry = makeGeometry(shape, lengthX, lengthY, lengthZ);
+            figure.position.set(lengthX / 2, lengthY / 2, lengthZ / 2);
+            controls.target.set(lengthX / 2, lengthY / 2, lengthZ / 2);
+
+            if (!cameraPlaced) { //чтоб не "скакала" камера
+                const size = Math.max(lengthX, lengthY, lengthZ);
+                camera.position.set(size * 2, size * 1.7, size * 2);
+                cameraPlaced = true;
+            }
+        },
+
+        updateTemperatures(bytes) {
+            if (!texture || !textureBytes) {
+                throw new Error('updateTemperatures: сначала нужно вызвать showShape');
+            }
+            if (bytes.length !== textureBytes.length) {
+                throw new Error('updateTemperatures: размер данных не совпадает с размером сетки');
+            }
+            textureBytes.set(bytes);
+            texture.needsUpdate = true;
+        },
+
+        // Маркеры рисует шейдер: здесь только записываем его входные данные
+        setMarkers(markers) {
+            const shown = markers.slice(0, MAX_MARKERS);
+            shown.forEach((marker, i) => {
+                const { x, y, z } = marker.position;
+                uniforms.uMarkerPos.value[i].set(x, y, z, marker.radius);
+                uniforms.uMarkerColor.value[i].set(...MARKER_COLORS[marker.state]);
+            });
+            uniforms.uMarkerCount.value = shown.length;
+        },
+
+        setCut(fraction) {
+            cutFraction = Math.min(Math.max(fraction, 0), 1);
+            uniforms.uCut.value = cutFraction;
+            placeCap();
+        },
+
+        startPicking(onPick) {
+            pickCallback = onPick;
+            renderer.domElement.style.cursor = 'crosshair';
+        },
+
+        stopPicking,
+
+        setTheme,
+    };
+}

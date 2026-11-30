@@ -1,83 +1,257 @@
-import * as THREE from 'three';
-import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { N, getData } from './data';
+import '../style.css';
+import { createViewer, type Marker, type Viewer } from './viewer';
+import { createPanel } from './ui/panel';
+import { createPaletteLegend } from './ui/palette';
+import {
+    checkSimulation,
+    getData,
+    sendHeatPoint,
+    removeHeatPoint,
+    stepSimulation,
+    whenBackendReady,
+    MAX_HEAT_POINTS,
+    type HeatPoint,
+    type HeatPointDraft,
+    type MaterialId,
+    type EnvironmentId,
+} from './data/data';
+import type { Shape } from './data/shapes';
 
-const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x111111); //фон 0x111111 - чёрный
+const STEP_MS = 100;  // как часто делаем шаг симуляции
+const STEP_SEC = 0.1; // на сколько секунд модели продвигаем за шаг
 
-const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, 100);
-camera.position.set(N * 2, N * 1.7, N * 2);
+// start() вызывается только после загрузки бека
+function start() {
+    const heatPoints: HeatPoint[] = [];
+    const selectedIds = new Set<number>(); // подсвеченные точки
+    let nextId = 1;
+    let draft: HeatPointDraft | null = null;
 
-const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setSize(innerWidth, innerHeight);
-document.body.style.margin = '0';
-document.body.appendChild(renderer.domElement);
+    let currentShape: Shape = 'pyramid';
+    const settings = {
+        ambientCelsius: 20,
+        materialId: 'aluminum' as MaterialId,
+        environmentId: 'air' as EnvironmentId,
+    };
 
-const controls = new OrbitControls(camera, renderer.domElement);
-controls.target.set(N / 2, N / 2, N / 2);
+    let simTimer: number | null = null;
+    let viewer: Viewer | null = null;
 
-const data = getData();
-const bytes = new Uint8Array(data.length);
-for (let i = 0; i < data.length; i++) {
-  bytes[i] = Math.round(data[i] * 255);
+    function showError(err: unknown) {
+        const message = err instanceof Error ? err.message : String(err);
+        panel.setCheckStatus(`Ошибка: ${message}`);
+    }
+
+    function pauseSimulation() {
+        if (simTimer !== null) {
+            window.clearInterval(simTimer);
+            simTimer = null;
+        }
+        panel.setRunning(false);
+    }
+
+    function playSimulation() {
+        if (simTimer !== null) return;
+        panel.setRunning(true);
+        panel.setCheckStatus('Симуляция запущена...');
+
+        simTimer = window.setInterval(() => {
+            try {
+                const result = stepSimulation(
+                    currentShape, settings.ambientCelsius, heatPoints, STEP_SEC, settings,
+                );
+                viewer!.updateTemperatures(result.bytes);
+                panel.setStopwatch(result.simulationTime);
+
+                if (result.destroyed) {
+                    pauseSimulation();
+                    panel.setCheckStatus(result.message);
+                    panel.showDestructionWarning(result.message);
+                }
+            } catch (err) {
+                pauseSimulation();
+                showError(err);
+            }
+        }, STEP_MS);
+    }
+
+    const layout = document.createElement('div');
+    layout.classList.add('layout');
+
+    const viewport = document.createElement('div');
+    viewport.classList.add('viewport');
+
+    const panel = createPanel({
+        onShapeChange: (shape) => {
+            pauseSimulation();
+            selectedIds.clear();
+            try {
+                show(shape);
+            } catch (err) {
+                showError(err);
+            }
+            panel.setHeatPoints(heatPoints, selectedIds);
+            refreshMarkers();
+        },
+
+        onAmbientChange: (celsius) => {
+            pauseSimulation();
+            settings.ambientCelsius = celsius;
+            selectedIds.clear();
+            rebuild();
+            panel.setHeatPoints(heatPoints, selectedIds);
+            refreshMarkers();
+        },
+
+        onPhysicsChange: (materialId, environmentId) => {
+            pauseSimulation();
+            settings.materialId = materialId;
+            settings.environmentId = environmentId;
+            rebuild('Физические параметры обновлены; расчёт сброшен.');
+        },
+
+        // клик по сохранённой точке только подсвечивает её
+        onHeatPointToggle: (id) => {
+            if (selectedIds.has(id)) {
+                selectedIds.delete(id);
+            } else {
+                selectedIds.add(id);
+            }
+
+            panel.setHeatPoints(heatPoints, selectedIds);
+            refreshMarkers();
+        },
+
+        onHeatPointSave: (params) => {
+            if (heatPoints.length >= MAX_HEAT_POINTS) {
+                panel.setCheckStatus(`Можно сохранить не больше ${MAX_HEAT_POINTS} точек`);
+                return;
+            }
+
+            const point: HeatPoint = { id: nextId, name: `Точка ${nextId}`, ...params };
+            nextId++;
+            heatPoints.push(point);
+            selectedIds.add(point.id);
+            draft = null;
+
+            try {
+                sendHeatPoint(point); // сразу в бек, в том числе во время расчёта
+            } catch (err) {
+                showError(err);
+            }
+            panel.setHeatPoints(heatPoints, selectedIds);
+            refreshMarkers();
+        },
+
+        onHeatPointRemove: (id) => {
+            const index = heatPoints.findIndex((p) => p.id === id);
+            if (index === -1) return;
+
+            // Убирать источник из идущего расчёта нельзя незаметно: останавливаем расчёт
+            // и говорим об этом. «Пуск» продолжит его уже без этой точки.
+            const wasRunning = simTimer !== null;
+            pauseSimulation();
+
+            removeHeatPoint(id);
+            heatPoints.splice(index, 1);
+            selectedIds.delete(id);
+            panel.setHeatPoints(heatPoints, selectedIds);
+            refreshMarkers();
+
+            if (wasRunning) {
+                panel.setCheckStatus('Расчёт остановлен: точка нагрева удалена. «Пуск» продолжит без неё.');
+            }
+        },
+
+        onPickStart: () => viewer!.startPicking((point) => panel.setPickedPosition(point)),
+        onPickCancel: () => viewer!.stopPicking(),
+
+        onDraftChange: (newDraft) => {
+            draft = newDraft;
+            refreshMarkers();
+        },
+
+        onCutChange: (percent) => viewer!.setCut(percent / 100),
+
+        onCheck: () => {
+            pauseSimulation();
+            try {
+                const result = checkSimulation(
+                    currentShape, settings.ambientCelsius, heatPoints, settings,
+                );
+                viewer!.updateTemperatures(result.bytes);
+                panel.setCheckStatus(result.message);
+                panel.setStopwatch(result.simulationTime);
+                if (result.destroyed) panel.showDestructionWarning(result.message);
+            } catch (err) {
+                showError(err);
+            }
+        },
+
+        onPlay: playSimulation,
+        onPause: pauseSimulation,
+        onThemeChange: (theme) => viewer?.setTheme(theme),
+    });
+
+    const workspace = document.createElement('main');
+    workspace.classList.add('workspace');
+    workspace.append(viewport, panel.element);
+
+    const footer = document.createElement('footer');
+    footer.classList.add('app-footer');
+    footer.textContent = 'Developed by Miwm64 && kessi.kissa';
+
+    layout.append(panel.topbar, workspace, footer);
+    document.body.appendChild(layout);
+
+    viewer = createViewer(viewport);
+    const savedTheme = localStorage.getItem('dormouse-theme') === 'light' ? 'light' : 'dark';
+    viewer.setTheme(savedTheme);
+    viewport.appendChild(panel.toggleButton);
+    createPaletteLegend(viewport);
+
+    function refreshMarkers() {
+        const markers: Marker[] = heatPoints.map((point): Marker => ({
+            position: point.position,
+            radius: point.radius,
+            state: selectedIds.has(point.id) ? 'selected' : 'saved',
+        }));
+
+        if (draft?.position) {
+            markers.push({ position: draft.position, radius: draft.radius, state: 'preview' });
+        }
+
+        viewer?.setMarkers(markers);
+    }
+
+    // Показывает фигуру с начальными температурами (сцена в беке собирается заново)
+    function show(shape: Shape) {
+        viewer!.showShape(shape, getData(shape, settings.ambientCelsius, heatPoints, settings));
+        panel.setStopwatch(0);
+        currentShape = shape;
+        panel.setActiveShape(shape);
+    }
+
+    // То же для текущей фигуры, когда изменились воздух или физика
+    function rebuild(message?: string) {
+        try {
+            viewer!.updateTemperatures(
+                getData(currentShape, settings.ambientCelsius, heatPoints, settings).bytes,
+            );
+            panel.setStopwatch(0);
+            if (message) panel.setCheckStatus(message);
+        } catch (err) {
+            showError(err);
+        }
+    }
+
+    show(currentShape); // начальная фигура
 }
 
-const texture = new THREE.Data3DTexture(bytes, N, N, N);
-texture.format = THREE.RedFormat;
-texture.type = THREE.UnsignedByteType;
-texture.minFilter = THREE.LinearFilter;
-texture.magFilter = THREE.LinearFilter; //THREE.NearestFilter
-texture.unpackAlignment = 1;
-texture.needsUpdate = true;
-
-const material = new THREE.ShaderMaterial({
-  uniforms: { uData: { value: texture }, uSize: { value: N } },
-  vertexShader: /* glsl */ `
-    uniform float uSize;
-    varying vec3 vCoord;
-    void main() {
-      // позиция точки на кубе (координата внутри текстуры (0..1))
-      vCoord = position / uSize + 0.5;
-      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-    }
-  `,
-  fragmentShader: /* glsl */ `
-    precision highp sampler3D;
-    uniform sampler3D uData;
-    varying vec3 vCoord;
-
-    /*vec3 hsv2rgb(vec3 c) {
-      vec3 p = abs(fract(c.xxx + vec3(0.0, 2.0/3.0, 1.0/3.0)) * 6.0 - 3.0);
-      return c.z * mix(vec3(1.0), clamp(p - 1.0, 0.0, 1.0), c.y);
-    }
-
-    void main() {
-      float t = texture(uData, vCoord).r;
-      vec3 color = mix(vec3(0.0, 0.0, 1.0), vec3(1.0, 1.0, 1.0), t);
-      //vec3 color = hsv2rgb(vec3((1.0 - t) * 0.66, 1.0, 1.0));
-      gl_FragColor = vec4(color, 1.0);
-    }*/
-
-   void main() {
-    float t = texture(uData, vCoord).r;
-
-    vec3 cold = vec3(0.0, 0.0, 1.0);  // синий
-    vec3 mid  = vec3(1.0, 0.0, 0.0);  // красный
-    vec3 hot  = vec3(1.0, 1.0, 1.0);  // белый
-
-    vec3 color = t < 0.5 ? mix(cold, mid, t * 2.0) : mix(mid, hot, (t - 0.5) * 2.0);
-    gl_FragColor = vec4(color, 1.0);
-    }
-  `,
-});
-
-const cube = new THREE.Mesh(new THREE.BoxGeometry(N, N, N), material);
-cube.position.set(N / 2, N / 2, N / 2);
-scene.add(cube);
-
-function animate() {
-  requestAnimationFrame(animate);
-  controls.update();
-  renderer.render(scene, camera);
-}
-animate();
+whenBackendReady()
+    .then(start)
+    .catch((error: Error) => {
+        console.error(error);
+        document.body.classList.add('startup-error');
+        document.body.textContent = `Ошибка запуска: ${error.message}`;
+    });
