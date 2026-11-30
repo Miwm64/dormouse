@@ -27,6 +27,9 @@ export type Viewer = {
 
     /** Выключить режим выбора точки. */
     stopPicking(): void;
+
+    /** Изменить оформление фона и сетки сцены. */
+    setTheme(theme: 'dark' | 'light'): void;
 };
 
 // Цвет пятна: красный, зелёный, синий, насколько заметно (всё от 0 до 1)
@@ -38,8 +41,13 @@ const MARKER_COLORS: Record<Marker['state'], [number, number, number, number]> =
 
 export function createViewer(container: HTMLElement): Viewer {
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x111111); //фон 0x111111 - чёрный
+    scene.background = new THREE.Color(0x111419); //фон 0x111111 - чёрный
     scene.add(new THREE.AxesHelper(200));
+
+    // Сетка под фигурой; её размер и положение обновляются в showShape().
+    const gridHelper = new THREE.GridHelper(1, 20, 0x68737d, 0x414b55);
+    gridHelper.position.y = -0.02;
+    scene.add(gridHelper);
 
 
 
@@ -179,6 +187,31 @@ export function createViewer(container: HTMLElement): Viewer {
     let texture: THREE.Data3DTexture | null = null;
     let textureBytes: Uint8Array | null = null;
     let cameraPlaced = false;
+    let currentTheme: 'dark' | 'light' = 'dark';
+
+    function setTheme(theme: 'dark' | 'light') {
+        currentTheme = theme;
+        const dark = theme === 'dark';
+
+        scene.background = new THREE.Color(dark ? 0x111419 : 0xeaf2fb);
+
+        const gridMaterials = Array.isArray(gridHelper.material)
+            ? gridHelper.material
+            : [gridHelper.material];
+
+        // В разных версиях Three.js GridHelper может вернуть один материал
+        // или массив материалов. Проверяем наличие каждого перед обращением к color.
+        if (gridMaterials[0]?.color) {
+            gridMaterials[0].color.set(dark ? 0x68737d : 0x7898b8);
+            gridMaterials[0].needsUpdate = true;
+        }
+        if (gridMaterials[1]?.color) {
+            gridMaterials[1].color.set(dark ? 0x343d46 : 0xb5c9dc);
+            gridMaterials[1].needsUpdate = true;
+        }
+
+        renderer.render(scene, camera);
+    }
 
     function animate() {
         requestAnimationFrame(animate);
@@ -205,6 +238,13 @@ export function createViewer(container: HTMLElement): Viewer {
 
             currentShape = shape;
             gridSize = { x: lengthX, y: lengthY, z: lengthZ };
+
+            // Сетка лежит под основанием фигуры и масштабируется под её габариты.
+            const gridLength = Math.max(lengthX, lengthZ);
+            gridHelper.scale.set(gridLength, 1, gridLength);
+            gridHelper.position.set(lengthX / 2, -0.02, lengthZ / 2);
+            gridHelper.visible = true;
+            setTheme(currentTheme);
 
             cap.geometry.dispose();
             cap.geometry = new THREE.PlaneGeometry(lengthX, lengthZ).rotateX(-Math.PI / 2); // горизонтальная
@@ -256,5 +296,7 @@ export function createViewer(container: HTMLElement): Viewer {
         },
 
         stopPicking,
+
+        setTheme,
     };
 }

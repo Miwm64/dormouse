@@ -1,22 +1,22 @@
 :root,
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --page-bg: #111111;
-  --panel-bg: #1b1b1f;
-  --panel-border: #333333;
+  --page-bg: #101419;
+  --panel-bg: #20262d;
+  --panel-border: #68737d;
   --text: #ffffff;
-  --muted: #888888;
-  --heading-muted: #9a9aa5;
-  --button-bg: #2a2a30;
-  --button-hover: #35353d;
-  --button-border: #444444;
+  --muted: #aab1b8;
+  --heading-muted: #c0c6cc;
+  --button-bg: #292f36;
+  --button-hover: #363e47;
+  --button-border: #68737d;
   --button-text: #ffffff;
-  --button-active-bg: #ff8a3d;
-  --button-active-border: #ff8a3d;
-  --button-active-text: #111111;
-  --menu-bg: #24242a;
-  --menu-border: #3a3a42;
-  --range-accent: #ff8a3d;
+  --button-active-bg: #ffb923;
+  --button-active-border: #ffb923;
+  --button-active-text: #171717;
+  --menu-bg: #252c33;
+  --menu-border: #48535e;
+  --range-accent: #ffb923;
   --floating-bg: rgba(0, 0, 0, 0.6);
   --legend-bg: rgba(0, 0, 0, 0.5);
   --warning-overlay: rgba(0, 0, 0, 0.7);
@@ -27,9 +27,9 @@
 
 :root[data-theme="light"] {
   color-scheme: light;
-  --page-bg: #eef3f8;
+  --page-bg: #f3f7fc;
   --panel-bg: #ffffff;
-  --panel-border: #c5d0dc;
+  --panel-border: #a9bdd2;
   --text: #172033;
   --muted: #64748b;
   --heading-muted: #64748b;
@@ -37,12 +37,12 @@
   --button-hover: #dce7f1;
   --button-border: #b7c5d3;
   --button-text: #172033;
-  --button-active-bg: #2563eb;
-  --button-active-border: #2563eb;
+  --button-active-bg: #1558d6;
+  --button-active-border: #1558d6;
   --button-active-text: #ffffff;
   --menu-bg: #f5f8fc;
   --menu-border: #c5d0dc;
-  --range-accent: #2563eb;
+  --range-accent: #1558d6;
   --floating-bg: rgba(255, 255, 255, 0.88);
   --legend-bg: rgba(255, 255, 255, 0.88);
   --warning-overlay: rgba(15, 23, 42, 0.42);
@@ -72,7 +72,8 @@ input {
 }
 
 canvas {
-  display: block; /*под холстом пустая полоска*/
+  display: block;
+  /*под холстом пустая полоска*/
 }
 
 
@@ -80,9 +81,95 @@ canvas {
 .layout {
   --panel-width: max(20vw, 220px);
   display: flex;
+  flex-direction: column;
   width: 100vw;
   height: 100vh;
   overflow: hidden;
+}
+
+.workspace {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  min-height: 68px;
+  padding: 10px 20px;
+  color: var(--text);
+  background: var(--page-bg);
+  border-bottom: 1px solid var(--panel-border);
+}
+
+.brand {
+  font-size: 24px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.app-title {
+  padding-left: 18px;
+  border-left: 1px solid var(--panel-border);
+  font-size: clamp(17px, 2vw, 26px);
+  font-weight: 750;
+  white-space: nowrap;
+}
+
+.top-controls {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-left: auto;
+}
+
+.top-controls .control-button {
+  text-align: center;
+  white-space: nowrap;
+}
+
+.top-controls .control-button:first-of-type {
+  color: var(--button-active-text);
+  background: var(--button-active-bg);
+  border-color: var(--button-active-border);
+}
+
+.top-controls .control-button:first-of-type:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.top-controls .control-button:disabled {
+  opacity: .45;
+}
+
+.top-controls>div {
+  margin: 0 8px 0 0 !important;
+  min-width: 125px;
+}
+
+.top-controls .slider-label {
+  margin: 0;
+  color: var(--muted);
+}
+
+.top-controls>div>div:last-child {
+  font-size: 22px !important;
+}
+
+.app-footer {
+  flex: 0 0 auto;
+  padding: 9px 20px;
+  color: var(--muted);
+  background: var(--page-bg);
+  border-top: 1px solid var(--panel-border);
+  font-size: 12px;
+  font-weight: 650;
+  text-align: right;
+  letter-spacing: .05em;
 }
 
 .viewport {
@@ -95,6 +182,7 @@ canvas {
 
 .side-panel {
   flex: 0 0 var(--panel-width);
+  min-width: 0;
   box-sizing: border-box;
   padding: 16px;
   overflow-y: auto;
@@ -227,6 +315,34 @@ canvas {
   accent-color: var(--range-accent);
 }
 
+.panel-resize-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 10;
+  width: 10px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.panel-resize-handle::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 2px;
+  width: 2px;
+  background: var(--range-accent);
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.panel-resize-handle:hover::after,
+.panel-resize-handle:active::after {
+  opacity: 0.65;
+}
+
 /* ---------- Кнопка показать / скрыть панель ---------- */
 .panel-toggle {
   position: absolute;
@@ -286,6 +402,27 @@ canvas {
   white-space: pre-wrap;
 }
 
+@media (max-width: 760px) {
+  .topbar {
+    flex-wrap: wrap;
+    gap: 8px 14px;
+  }
+
+  .app-title {
+    font-size: 17px;
+  }
+
+  .top-controls {
+    width: 100%;
+    margin-left: 0;
+    flex-wrap: wrap;
+  }
+
+  .workspace {
+    min-height: 0;
+  }
+}
+
 @media (max-width: 520px) {
   .theme-toggle {
     font-size: 11px;
@@ -296,4 +433,145 @@ canvas {
 .startup-error {
   color: var(--text);
   padding: 20px;
+}
+
+/* ---------- Структура и оформление правой панели ---------- */
+.side-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.side-panel>.panel-heading {
+  position: sticky;
+  top: -16px;
+  z-index: 2;
+  margin: -16px -16px 4px;
+  padding: 16px;
+  background: var(--panel-bg);
+  border-bottom: 1px solid var(--panel-border);
+}
+
+.side-panel section {
+  padding: 4px 0 16px;
+  margin: 0 0 4px;
+  border-bottom: 1px solid var(--panel-border);
+}
+
+.side-panel section:last-of-type {
+  border-bottom: 0;
+}
+
+.side-panel h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0 10px;
+  color: var(--heading-muted);
+  font-size: 11px;
+  font-weight: 750;
+  letter-spacing: .075em;
+}
+
+.side-panel .control-button {
+  min-height: 38px;
+  border-radius: 8px;
+}
+
+.side-panel .shape-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.side-panel .shape-list .control-button {
+  text-align: center;
+}
+
+.side-panel .point-list {
+  gap: 7px;
+}
+
+.saved-point-row {
+  align-items: stretch;
+}
+
+.saved-point-row>.control-button:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.saved-point-row>.control-button:last-child {
+  width: 40px;
+  padding: 8px;
+  text-align: center;
+}
+
+.points-section>.control-button {
+  width: 100%;
+  text-align: center;
+  border-style: dashed;
+}
+
+.point-menu {
+  margin-top: 10px;
+  padding: 14px;
+  border-radius: 10px;
+}
+
+.slider {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.slider-label,
+.field-label {
+  display: block;
+  margin: 8px 0 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.side-panel select.control-button {
+  width: 100%;
+  margin: 5px 0 10px;
+  text-align: left;
+}
+
+.side-panel .hint {
+  line-height: 1.45;
+}
+
+.check-section>.control-button {
+  width: 100%;
+  text-align: center;
+}
+
+/* Температурная палитра — физическая шкала, не зависит от темы интерфейса. */
+.palette-legend {
+  color: #ffffff;
+  background: #000000;
+}
+
+@media (max-width: 760px) {
+  .layout {
+    --panel-width: min(42vw, 320px);
+  }
+
+  .side-panel {
+    flex-basis: var(--panel-width);
+    min-width: 0;
+    padding: 12px;
+  }
+
+  .side-panel>.panel-heading {
+    top: -12px;
+    margin: -12px -12px 4px;
+    padding: 12px;
+  }
 }

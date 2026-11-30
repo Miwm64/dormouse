@@ -15,6 +15,7 @@ import {
 
 export type Panel = {
     element: HTMLElement;
+    topbar: HTMLElement;
     toggleButton: HTMLButtonElement;
     setActiveShape(shape: Shape): void;
 
@@ -40,9 +41,25 @@ export function createPanel(options: {
     onCheck: () => void;
     onPlay: () => void;
     onPause: () => void;
+    onThemeChange: (theme: 'dark' | 'light') => void;
 }): Panel {
     const element = document.createElement('aside');
     element.classList.add('side-panel');
+
+    // Верхняя панель: название, секундомер и управление симуляцией.
+    const topbar = document.createElement('header');
+    topbar.classList.add('topbar');
+
+    const brand = document.createElement('div');
+    brand.classList.add('brand');
+    brand.textContent = 'Dormouse';
+
+    const appTitle = document.createElement('div');
+    appTitle.classList.add('app-title');
+    appTitle.textContent = 'Тепловая симуляция';
+
+    const topControls = document.createElement('div');
+    topControls.classList.add('top-controls');
 
     const headingRow = document.createElement('div');
     headingRow.classList.add('panel-heading');
@@ -71,6 +88,7 @@ export function createPanel(options: {
         document.documentElement.dataset.theme = nextTheme;
         localStorage.setItem('dormouse-theme', nextTheme);
         updateThemeButton();
+        options.onThemeChange(nextTheme);
     });
     updateThemeButton();
 
@@ -79,6 +97,7 @@ export function createPanel(options: {
 
     //сохранённые точки нагрева
     const pointsSection = document.createElement('section');
+    pointsSection.classList.add('points-section');
 
     const pointsTitle = document.createElement('h3');
     pointsTitle.textContent = 'Точки нагрева';
@@ -148,7 +167,7 @@ export function createPanel(options: {
     positionText.classList.add('hint');
     positionText.textContent = 'Точка на фигуре не выбрана';
 
-     // «Сохранить» и «Отмена»
+    // «Сохранить» и «Отмена»
     const buttonRow = document.createElement('div');
     buttonRow.classList.add('button-row');
 
@@ -180,8 +199,8 @@ export function createPanel(options: {
         pickButton.textContent = picking
             ? 'Кликните по фигуре…'
             : position
-              ? 'Указать заново'
-              : 'Указать на фигуре';
+                ? 'Указать заново'
+                : 'Указать на фигуре';
 
         positionText.textContent = position
             ? `Позиция: ${position.x.toFixed(1)}, ${position.y.toFixed(1)}, ${position.z.toFixed(1)}`
@@ -192,10 +211,10 @@ export function createPanel(options: {
         options.onDraftChange(
             menuOpen
                 ? {
-                      temperature: Number(temperatureInput.value),
-                      radius: Number(radiusInput.value),
-                      position,
-                  }
+                    temperature: Number(temperatureInput.value),
+                    radius: Number(radiusInput.value),
+                    position,
+                }
                 : null,
         );
     }
@@ -253,6 +272,7 @@ export function createPanel(options: {
 
     //температура окружающего фвоздуха
     const ambientSection = document.createElement('section');
+    ambientSection.classList.add('ambient-section');
 
     const ambientTitle = document.createElement('h3');
     ambientTitle.textContent = 'Окружающий воздух';
@@ -284,6 +304,7 @@ export function createPanel(options: {
     ambientSection.append(ambientTitle, ambientBox);
     // Материал и окружающая среда (значения соответствуют Simulator API).
     const physicsSection = document.createElement('section');
+    physicsSection.classList.add('physics-section');
     const physicsTitle = document.createElement('h3');
     physicsTitle.textContent = 'Физические параметры';
 
@@ -373,10 +394,6 @@ export function createPanel(options: {
     const checkSection = document.createElement('section');
     checkSection.style.marginTop = '20px';
 
-    const simRow = document.createElement('div');
-    simRow.classList.add('button-row');
-    simRow.style.marginBottom = '8px';
-
     const playButton = document.createElement('button');
     playButton.textContent = 'Пуск';
     playButton.classList.add('control-button');
@@ -387,8 +404,6 @@ export function createPanel(options: {
     pauseButton.classList.add('control-button');
     pauseButton.disabled = true;
     pauseButton.addEventListener('click', () => options.onPause());
-
-    simRow.append(playButton, pauseButton);
 
     const checkButton = document.createElement('button');
     checkButton.textContent = 'Проверить';
@@ -408,6 +423,10 @@ export function createPanel(options: {
     stopwatchValue.style.fontVariantNumeric = 'tabular-nums';
     stopwatchValue.style.fontWeight = '600';
     stopwatchSection.append(stopwatchLabel, stopwatchValue);
+
+    // Кнопки запуска и секундомер находятся в верхней панели.
+    topControls.append(stopwatchSection, playButton, pauseButton);
+    topbar.append(brand, appTitle, topControls);
 
     const checkStatus = document.createElement('div');
     checkStatus.classList.add('hint');
@@ -443,19 +462,78 @@ export function createPanel(options: {
     });
     document.body.append(warningOverlay);
 
-    checkSection.append(simRow, stopwatchSection, checkButton, checkStatus);
+    checkSection.append(checkButton, checkStatus);
 
     // сборка
     element.append(pointsSection, ambientSection, physicsSection, shapeSection, cutSection, checkSection);
+
+    const resizeHandle = document.createElement('div');
+    resizeHandle.classList.add('panel-resize-handle');
+    resizeHandle.setAttribute('role', 'separator');
+    resizeHandle.setAttribute('aria-orientation', 'vertical');
+    resizeHandle.setAttribute('aria-label', 'Изменить ширину панели');
+    element.prepend(resizeHandle);
+
+    let savedPanelWidth = window.innerWidth <= 760
+        ? Math.min(window.innerWidth * 0.42, 320)
+        : Math.max(window.innerWidth * 0.2, 220);
+    let resizeStartX = 0;
+    let resizeStartWidth = 0;
+    let isResizing = false;
+
+    const applyPanelWidth = (width: number) => {
+        savedPanelWidth = Math.min(
+            Math.max(width, 180),
+            Math.max(220, window.innerWidth * 0.65),
+        );
+        element.style.setProperty('--panel-width', `${savedPanelWidth}px`);
+        element.style.flexBasis = `${savedPanelWidth}px`;
+    };
+
+    resizeHandle.addEventListener('pointerdown', (event) => {
+        if (event.button !== 0) return;
+        event.preventDefault();
+        isResizing = true;
+        resizeStartX = event.clientX;
+        resizeStartWidth = element.getBoundingClientRect().width;
+        document.body.style.cursor = 'col-resize';
+        document.body.style.userSelect = 'none';
+    });
+
+    window.addEventListener('pointermove', (event) => {
+        if (!isResizing) return;
+        event.preventDefault();
+        const width = resizeStartWidth + resizeStartX - event.clientX;
+        if (width <= 90) {
+            element.classList.add('collapsed');
+            return;
+        }
+        element.classList.remove('collapsed');
+        applyPanelWidth(width);
+    });
+
+    const stopResizing = () => {
+        if (!isResizing) return;
+        isResizing = false;
+        document.body.style.cursor = '';
+        document.body.style.userSelect = '';
+    };
+    window.addEventListener('pointerup', stopResizing);
+    window.addEventListener('pointercancel', stopResizing);
 
     const toggleButton = document.createElement('button');
     toggleButton.classList.add('panel-toggle');
     toggleButton.textContent = '☰';
     toggleButton.title = 'Показать / скрыть панель';
-    toggleButton.addEventListener('click', () => element.classList.toggle('collapsed'));
+    toggleButton.addEventListener('click', () => {
+        const shouldExpand = element.classList.contains('collapsed');
+        element.classList.toggle('collapsed', !shouldExpand);
+        if (shouldExpand) applyPanelWidth(savedPanelWidth);
+    });
 
     return {
         element,
+        topbar,
         toggleButton,
         setActiveShape(shape) {
             for (const [id, button] of buttons) {

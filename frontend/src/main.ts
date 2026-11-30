@@ -1,5 +1,5 @@
 import '../style.css';
-import { createViewer, type Marker } from './viewer';
+import { createViewer, type Marker, type Viewer } from './viewer';
 import { createPanel } from './ui/panel';
 import { createPaletteLegend } from './ui/palette';
 import {
@@ -35,6 +35,7 @@ function start() {
     };
 
     let simTimer: number | null = null;
+    let viewer: Viewer | null = null;
 
     function showError(err: unknown) {
         const message = err instanceof Error ? err.message : String(err);
@@ -53,13 +54,13 @@ function start() {
         if (simTimer !== null) return;
         panel.setRunning(true);
         panel.setCheckStatus('Симуляция запущена...');
-        
+
         simTimer = window.setInterval(() => {
             try {
                 const result = stepSimulation(
                     currentShape, settings.ambientCelsius, heatPoints, STEP_SEC, settings,
                 );
-                viewer.updateTemperatures(result.bytes);
+                viewer!.updateTemperatures(result.bytes);
                 panel.setStopwatch(result.simulationTime);
 
                 if (result.destroyed) {
@@ -85,7 +86,7 @@ function start() {
             pauseSimulation();
             selectedIds.clear();
             try {
-            show(shape);
+                show(shape);
             } catch (err) {
                 showError(err);
             }
@@ -162,15 +163,15 @@ function start() {
             }
         },
 
-        onPickStart: () => viewer.startPicking((point) => panel.setPickedPosition(point)),
-        onPickCancel: () => viewer.stopPicking(),
+        onPickStart: () => viewer!.startPicking((point) => panel.setPickedPosition(point)),
+        onPickCancel: () => viewer!.stopPicking(),
 
         onDraftChange: (newDraft) => {
             draft = newDraft;
             refreshMarkers();
         },
 
-        onCutChange: (percent) => viewer.setCut(percent / 100),
+        onCutChange: (percent) => viewer!.setCut(percent / 100),
 
         onCheck: () => {
             pauseSimulation();
@@ -178,7 +179,7 @@ function start() {
                 const result = checkSimulation(
                     currentShape, settings.ambientCelsius, heatPoints, settings,
                 );
-                viewer.updateTemperatures(result.bytes);
+                viewer!.updateTemperatures(result.bytes);
                 panel.setCheckStatus(result.message);
                 panel.setStopwatch(result.simulationTime);
                 if (result.destroyed) panel.showDestructionWarning(result.message);
@@ -189,12 +190,23 @@ function start() {
 
         onPlay: playSimulation,
         onPause: pauseSimulation,
+        onThemeChange: (theme) => viewer?.setTheme(theme),
     });
 
-    layout.append(viewport, panel.element);
+    const workspace = document.createElement('main');
+    workspace.classList.add('workspace');
+    workspace.append(viewport, panel.element);
+
+    const footer = document.createElement('footer');
+    footer.classList.add('app-footer');
+    footer.textContent = 'Developed by Miwm64 && kessi.kissa';
+
+    layout.append(panel.topbar, workspace, footer);
     document.body.appendChild(layout);
 
-    const viewer = createViewer(viewport);
+    viewer = createViewer(viewport);
+    const savedTheme = localStorage.getItem('dormouse-theme') === 'light' ? 'light' : 'dark';
+    viewer.setTheme(savedTheme);
     viewport.appendChild(panel.toggleButton);
     createPaletteLegend(viewport);
 
@@ -209,12 +221,12 @@ function start() {
             markers.push({ position: draft.position, radius: draft.radius, state: 'preview' });
         }
 
-        viewer.setMarkers(markers);
+        viewer?.setMarkers(markers);
     }
 
     // Показывает фигуру с начальными температурами (сцена в беке собирается заново)
     function show(shape: Shape) {
-        viewer.showShape(shape, getData(shape, settings.ambientCelsius, heatPoints, settings));
+        viewer!.showShape(shape, getData(shape, settings.ambientCelsius, heatPoints, settings));
         panel.setStopwatch(0);
         currentShape = shape;
         panel.setActiveShape(shape);
@@ -223,7 +235,7 @@ function start() {
     // То же для текущей фигуры, когда изменились воздух или физика
     function rebuild(message?: string) {
         try {
-            viewer.updateTemperatures(
+            viewer!.updateTemperatures(
                 getData(currentShape, settings.ambientCelsius, heatPoints, settings).bytes,
             );
             panel.setStopwatch(0);
