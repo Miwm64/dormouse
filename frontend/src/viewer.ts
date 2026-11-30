@@ -42,11 +42,45 @@ const MARKER_COLORS: Record<Marker['state'], [number, number, number, number]> =
 export function createViewer(container: HTMLElement): Viewer {
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x111419); //фон 0x111111 - чёрный
-    scene.add(new THREE.AxesHelper(200));
+    //scene.add(new THREE.AxesHelper(200));
 
     // Сетка под фигурой; её размер и положение обновляются в showShape().
-    const gridHelper = new THREE.GridHelper(1, 20, 0x68737d, 0x414b55);
+    const gridHelper = new THREE.GridHelper(1, 100, 0x68737d, 0x414b55);
     gridHelper.position.y = -0.02;
+
+    // Плавное затухание сетки по расстоянию до камеры. Сетка остаётся
+    // в мировых координатах, поэтому при движении камеры снова проявляется.
+    const gridFadeUniforms = {
+        uGridFadeStart: { value: 10 },
+        uGridFadeEnd: { value: 20 },
+    };
+    const gridMaterialsForFade = Array.isArray(gridHelper.material)
+        ? gridHelper.material
+        : [gridHelper.material];
+    for (const material of gridMaterialsForFade) {
+        material.transparent = true;
+        material.depthWrite = false;
+        material.onBeforeCompile = (shader) => {
+            shader.uniforms.uGridFadeStart = gridFadeUniforms.uGridFadeStart;
+            shader.uniforms.uGridFadeEnd = gridFadeUniforms.uGridFadeEnd;
+            shader.vertexShader = shader.vertexShader.replace(
+                '#include <common>',
+                '#include <common>\nvarying vec3 vGridWorldPosition;'
+            ).replace(
+                '#include <begin_vertex>',
+                '#include <begin_vertex>\nvGridWorldPosition = (modelMatrix * vec4(transformed, 1.0)).xyz;'
+            );
+            shader.fragmentShader = shader.fragmentShader.replace(
+                '#include <common>',
+                '#include <common>\nvarying vec3 vGridWorldPosition;\nuniform float uGridFadeStart;\nuniform float uGridFadeEnd;'
+            ).replace(
+                '#include <color_fragment>',
+                '#include <color_fragment>\nfloat gridCameraDistance = length(vGridWorldPosition.xz - cameraPosition.xz);\nfloat gridFade = 1.0 - smoothstep(uGridFadeStart, uGridFadeEnd, gridCameraDistance);\ndiffuseColor.a *= gridFade;'
+            );
+        };
+        material.customProgramCacheKey = () => 'grid-distance-fade-v1';
+        material.needsUpdate = true;
+    }
     scene.add(gridHelper);
 
 
@@ -202,11 +236,12 @@ export function createViewer(container: HTMLElement): Viewer {
         // В разных версиях Three.js GridHelper может вернуть один материал
         // или массив материалов. Проверяем наличие каждого перед обращением к color.
         if (gridMaterials[0]?.color) {
-            gridMaterials[0].color.set(dark ? 0x68737d : 0x7898b8);
+            // Более светлая основная линия заметна на тёмном фоне.
+            gridMaterials[0].color.set(dark ? 0xa9bacb : 0x7898b8);
             gridMaterials[0].needsUpdate = true;
         }
         if (gridMaterials[1]?.color) {
-            gridMaterials[1].color.set(dark ? 0x343d46 : 0xb5c9dc);
+            gridMaterials[1].color.set(dark ? 0x65788d : 0xb5c9dc);
             gridMaterials[1].needsUpdate = true;
         }
 
@@ -241,7 +276,11 @@ export function createViewer(container: HTMLElement): Viewer {
 
             // Сетка лежит под основанием фигуры и масштабируется под её габариты.
             const gridLength = Math.max(lengthX, lengthZ);
-            gridHelper.scale.set(gridLength, 1, gridLength);
+            // Дистанция затухания масштабируется вместе с размером модели.
+            const sceneScale = Math.max(lengthX, lengthY, lengthZ);
+            gridFadeUniforms.uGridFadeStart.value = Math.max(1, sceneScale * 1.5);
+            gridFadeUniforms.uGridFadeEnd.value = Math.max(2, sceneScale * 4);
+            gridHelper.scale.set(200, 1, 200);
             gridHelper.position.set(lengthX / 2, -0.02, lengthZ / 2);
             gridHelper.visible = true;
             setTheme(currentTheme);
