@@ -27,9 +27,13 @@ const inside: Record<Shape, (u: number, v: number, w: number) => boolean> = {
         u + v + w <= 2 && w <= u + v && v <= u + w && u <= v + w,
 };
 
-//Маска: для каждой ячейки 1, если она внутри фигуры, иначе 0.
-//Порядок ячеек такой же, как в массиве температур: x + lengthX * (y + lengthY * z).
-//пример маски от бека.
+// Внутри ли фигуры точка (u, v, w): каждая от 0 до 1 в «коробке» фигуры
+export function isInside(shape: Shape, u: number, v: number, w: number): boolean {
+    return inside[shape](u, v, w);
+}
+
+// Маска: для каждой ячейки 1, если она внутри фигуры, иначе 0.
+// Порядок ячеек такой же, как в массиве температур: x + lengthX * (y + lengthY * z).
 export function makeMask(
     shape: Shape,
     lengthX: number,

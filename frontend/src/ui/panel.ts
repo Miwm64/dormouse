@@ -2,10 +2,12 @@ import { SHAPES, type Shape } from '../data/shapes';
 import {
     T_MIN,
     T_MAX,
+    MATERIALS,
+    ENVIRONMENTS,
     type HeatPoint,
     type HeatPointDraft,
     type HeatPointParams,
-    type SurfacePoint,
+    type Point3D,
     type MaterialId,
     type EnvironmentId,
 } from '../data/data';
@@ -17,7 +19,7 @@ export type Panel = {
     setActiveShape(shape: Shape): void;
 
     setHeatPoints(points: HeatPoint[], selectedIds: Set<number>): void;
-    setPickedPosition(position: SurfacePoint): void;
+    setPickedPosition(position: Point3D): void;
     setCheckStatus(text: string): void;
     showDestructionWarning(text: string): void;
     setRunning(running: boolean): void;
@@ -140,7 +142,7 @@ export function createPanel(options: {
     // функционал меню
     let menuOpen = false;
     let picking = false; // ждём клика по фигуре
-    let position: SurfacePoint | null = null; // выбранная позиция
+    let position: Point3D | null = null; // выбранная позиция
 
     function updateMenu() {
         menu.classList.toggle('open', menuOpen);
@@ -245,8 +247,8 @@ export function createPanel(options: {
         ambientLabel.textContent = `Температура: ${ambientInput.value} °C`;
     });
 
+    // бек пересобираем только когда ползунок отпустили
     ambientInput.addEventListener('change', () => {
-        ambientLabel.textContent = `Температура: ${ambientInput.value} °C`;
         options.onAmbientChange(Number(ambientInput.value));
     });
 
@@ -263,13 +265,7 @@ export function createPanel(options: {
     const materialSelect = document.createElement('select');
     materialSelect.classList.add('control-button');
     materialSelect.style.width = '100%';
-    const materials: [MaterialId, string][] = [
-        ['aluminum', 'Алюминий'], ['copper', 'Медь'], ['iron', 'Железо'],
-        ['nickel', 'Никель'], ['platinum', 'Платина'], ['gold', 'Золото'],
-        ['silver', 'Серебро'], ['lead', 'Свинец'], ['magnesium', 'Магний'],
-        ['zinc', 'Цинк'], ['glass', 'Стекло'], ['concrete', 'Бетон'], ['granite', 'Гранит'],
-    ];
-    for (const [value, label] of materials) {
+    for (const [value, label] of MATERIALS) {
         const option = document.createElement('option');
         option.value = value;
         option.textContent = label;
@@ -283,7 +279,7 @@ export function createPanel(options: {
     const environmentSelect = document.createElement('select');
     environmentSelect.classList.add('control-button');
     environmentSelect.style.width = '100%';
-    for (const [value, label] of [['air', 'Воздух'], ['vacuum', 'Вакуум']] as [EnvironmentId, string][]) {
+    for (const [value, label] of ENVIRONMENTS) {
         const option = document.createElement('option');
         option.value = value;
         option.textContent = label;

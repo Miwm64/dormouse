@@ -4,50 +4,79 @@ export const T_MIN = -100; // °C: всё холоднее показывает�
 export const T_MAX = 1700; // °C: всё горячее показывается как 1700
 const KELVIN = 273.15;
 
-// ---------- Точки нагрева (типы) ----------
+// ---------- Типы ----------
 // На фронте: температура в °C, координаты и размеры в ячейках сетки
 // (1 ячейка = 1 единица 3D-сцены).
 // Для Go переводим: метры = ячейки * cellSize, кельвины = °C + 273.15.
 
 export type Point3D = { x: number; y: number; z: number };
-export type SurfacePoint = Point3D & { normal?: Point3D };
 
 export type HeatPointParams = {
     temperature: number; // °C
     radius: number;      // в ячейках
-    position: SurfacePoint; // точка на поверхности и её нормаль
+    position: Point3D;   // на поверхности фигуры или на срезе
 };
 
 export type HeatPoint = HeatPointParams & { id: number; name: string };
 
-export type HeatPointDraft = Omit<HeatPointParams, 'position'> & { position: SurfacePoint | null };
+export type HeatPointDraft = Omit<HeatPointParams, 'position'> & { position: Point3D | null };
 
-export type MaterialId = 'aluminum' | 'copper' | 'iron' | 'nickel' | 'platinum' | 'gold' | 'silver' | 'lead' | 'magnesium' | 'zinc' | 'glass' | 'concrete' | 'granite';
-export type EnvironmentId = 'air' | 'vacuum';
+
+export const MATERIALS = [
+    ['aluminum', 'Алюминий'], ['copper', 'Медь'], ['iron', 'Железо'],
+    ['nickel', 'Никель'], ['platinum', 'Платина'], ['gold', 'Золото'],
+    ['silver', 'Серебро'], ['lead', 'Свинец'], ['magnesium', 'Магний'],
+    ['zinc', 'Цинк'], ['glass', 'Стекло'], ['concrete', 'Бетон'], ['granite', 'Гранит'],
+] as const;
+export type MaterialId = (typeof MATERIALS)[number][0];
+
+export const ENVIRONMENTS = [['air', 'Воздух'], ['vacuum', 'Вакуум']] as const;
+export type EnvironmentId = (typeof ENVIRONMENTS)[number][0];
+
 export type PhysicsSettings = { materialId: MaterialId; environmentId: EnvironmentId };
-export const DEFAULT_PHYSICS: PhysicsSettings = { materialId: 'aluminum', environmentId: 'air' };
 
-const USE_FAKE = false; // true = заглушка, false = настоящий бек (Simulator)
+export type GridData = {
+    lengthX: number;
+    lengthY: number;
+    lengthZ: number;
+    bytes: Uint8Array; // температуры как числа 0..255
+};
+
+export type StepResult = {
+    bytes: Uint8Array;
+    simulationTime: number; // секунды
+    destroyed: boolean;     // материал достиг предельной температуры
+    message: string;        // при разрушении: что произошло
+};
+
 
 const GRID = { lengthX: 20, lengthY: 20, lengthZ: 20, cellSize: 0.01 };
 
-const HEAT_DURATION = 60;    // сколько секунд действует точка нагрева
-const CHECK_STEP_SEC = 1;    // шаг моделирования при нажатии «Проверить»
+// Точка нагрева работает, пока её не удалят: бек требует конечную длительность,
+// поэтому ставим очень большую (сутки модельного времени)
+const HEAT_DURATION = 86400;
+const CHECK_STEP_SEC = 1; // на сколько секунд считаем при нажатии «Проверить»
 
-const SIM_STATE = {
-    Uninitialized: 0,
-    Ready: 1,
-    Running: 2,
-    MaterialFailed: 3,
-} as const;
+// Сколько точек можно сохранить (в шейдере маркеров места чуть больше, см. shaders.ts)
+export const MAX_HEAT_POINTS = 30;
 
+// ---------- Бек ----------
 type BackendResponse = { ok: boolean; data?: any; error?: string };
 
 type BackendGridView = {
-    grid: { lengthX: number; lengthY: number; lengthZ: number; cellSize: number };
-    data: number[];          // температуры в кельвинах
-    solidMask: string | null;
+    data: number[]; // температуры в кельвинах
 };
+
+// Событие, которое возвращает simulateNext, когда материал достиг предела
+type BackendFailure = {
+    kind: 'melt' | 'destroy';
+    materialId: string;
+    temperature: number; // K
+    time: number;        // с
+};
+
+// Объект Simulator из wasm: появляется после whenBackendReady()
+let Sim: any;
 
 // Проверяет ответ бека
 function unwrap(response: BackendResponse) {
@@ -55,13 +84,15 @@ function unwrap(response: BackendResponse) {
     return response.data;
 }
 
+// Объект Simulator появляется не сразу: сначала должен загрузиться wasm.
+// Весь остальной код запускаем только после этого промиса.
 export function whenBackendReady(): Promise<void> {
-    if (USE_FAKE) return Promise.resolve();
-
     return new Promise((resolve, reject) => {
         const startedAt = Date.now();
         const timer = setInterval(() => {
-            if (typeof (globalThis as any).Simulator !== 'undefined') {
+            const found = (globalThis as any).Simulator;
+            if (found) {
+                Sim = found;
                 clearInterval(timer);
                 resolve();
             } else if (Date.now() - startedAt > 15000) {
@@ -72,41 +103,44 @@ export function whenBackendReady(): Promise<void> {
     });
 }
 
-const backendIds = new Map<number, number>();
-let backendInitialized = false;
-let backendRunning = false;
-let currentMaskKey: string | null = null;
-let fakeSimTime = 0;
-let simulationTime = 0;
+// ---------- Сцена в беке ----------
+const backendIds = new Map<number, number>(); // id точки на фронте -> id источника в беке
+let backendInitialized = false; // сцена собрана: можно добавлять точки и считать шаги
+let backendRunning = false;     // был хотя бы один шаг (бек в состоянии Running)
 
-export function clearBackendHeatPoints(): void {
-    backendIds.clear();
-}
-
-export function resetSimulationState(): void {
-    backendInitialized = false;
-    backendRunning = false;
-    fakeSimTime = 0;
-    clearBackendHeatPoints();
-
-    if (!USE_FAKE && typeof (globalThis as any).Simulator !== 'undefined') {
-        const Sim = (globalThis as any).Simulator;
-        const state: number = unwrap(Sim.getState());
-        if (state !== SIM_STATE.Uninitialized) {
+// Собирает сцену заново: форма, физика, точки нагрева
+function buildScene(
+    mask: Uint8Array,
+    ambientCelsius: number,
+    points: HeatPoint[],
+    physics: PhysicsSettings,
+) {
+    // init в состоянии Running запрещён: сначала возвращаем бек в Ready
+    if (backendRunning) {
             unwrap(Sim.reset());
-        }
+        backendRunning = false;
     }
 
-    backendInitialized = false;
-    backendRunning = false;
-    currentMaskKey = null;
+    // init и setPhysicsParams создают всё с нуля, в том числе убирают прежние точки
+    backendIds.clear();
+    unwrap(Sim.init({ grid: GRID, solidMask: Array.from(mask) }));
+    unwrap(
+        Sim.setPhysicsParams({
+            materialId: physics.materialId,
+            environmentId: physics.environmentId,
+            initialTemp: ambientCelsius + KELVIN, // тело сначала той же температуры, что воздух
+            ambientTemp: ambientCelsius + KELVIN,
+        }),
+    );
+    backendInitialized = true;
+
+    for (const point of points) sendHeatPoint(point);
 }
 
+// Добавляет точку нагрева в бек (можно и во время расчёта)
 export function sendHeatPoint(point: HeatPoint): void {
-    if (USE_FAKE || !backendInitialized) return;
-    if (backendIds.has(point.id)) return;
+    if (!backendInitialized || backendIds.has(point.id)) return;
 
-    const Sim = (globalThis as any).Simulator;
     const backendId: number = unwrap(
         Sim.addHeatPoint({
             position: {
@@ -122,152 +156,28 @@ export function sendHeatPoint(point: HeatPoint): void {
     backendIds.set(point.id, backendId);
 }
 
-// Убирает точку нагрева из бека.
+// Убирает точку нагрева из бека
 export function removeHeatPoint(pointId: number): void {
-    if (USE_FAKE) return;
-
     const backendId = backendIds.get(pointId);
     if (backendId === undefined) return; // в бек эту точку не отправляли
 
-    const Sim = (globalThis as any).Simulator;
-    unwrap(Sim.removeHeatPoint(backendId));
+    // Ответ бека не проверяем: если точки там уже нет, это не ошибка,
+    // а из списка на фронте её всё равно нужно убрать
+    Sim.removeHeatPoint(backendId);
     backendIds.delete(pointId);
 }
 
-// заглушка
+// ---------- Температуры -> байты для текстуры ----------
 
-const FAKE = {
-    hotCelsius: 900,      // температура источника, °C
-    hot: { x: 0.5, y: 0.1, z: 0.5 }, // источник в долях коробки (0..1): здесь низ по центру
-    spread: 6,            // как далеко расходится тепло (в ячейках): больше = шире
-};
-
-type GridView = {
-    Grid: { LengthX: number; LengthY: number; LengthZ: number };
-    Data: number[]; // температуры в кельвинах
-};
-
-// Делает массив так же, как его вернул бы бек
-function fakeGridView(mask: Uint8Array, ambientCelsius: number, extraPoints: HeatPoint[] = []): GridView {
-    const { lengthX, lengthY, lengthZ } = GRID;
-    const { hotCelsius, spread } = FAKE;
-    const hot = {
-        x: FAKE.hot.x * lengthX,
-        y: FAKE.hot.y * lengthY,
-        z: FAKE.hot.z * lengthZ,
-    };
-
-    const progress = Math.min(1, fakeSimTime / 5);
-
-    const Data: number[] = [];
-    for (let z = 0; z < lengthZ; z++) {
-        for (let y = 0; y < lengthY; y++) {
-            for (let x = 0; x < lengthX; x++) {
-                if (!mask[Data.length]) {
-                    // клетка вне фигуры: температура среды
-                    Data.push(ambientCelsius + KELVIN);
-                    continue;
-                }
-                const distance = Math.hypot(x + 0.5 - hot.x, y + 0.5 - hot.y, z + 0.5 - hot.z);
-                const k = Math.exp(-distance / spread); // 1 у источника, дальше плавно падает к 0
-                let celsius = ambientCelsius + (hotCelsius - ambientCelsius) * k;
-
-                // во время симуляции на заглушке добавляем прогрев от сохранённых точек
-                for (const pt of extraPoints) {
-                    const d = Math.hypot(x + 0.5 - pt.position.x, y + 0.5 - pt.position.y, z + 0.5 - pt.position.z);
-                    const r = Math.max(0.5, pt.radius * (1 + progress));
-                    if (d <= r) {
-                        const influence = (1 - d / r) * progress;
-                        celsius = Math.max(celsius, ambientCelsius + (pt.temperature - ambientCelsius) * influence);
-                    }
-                }
-
-                Data.push(celsius + KELVIN); // бек отдаёт кельвины
-            }
-        }
-    }
-
-    return { Grid: { LengthX: lengthX, LengthY: lengthY, LengthZ: lengthZ }, Data };
-}
-
-function getMaskKey(mask: Uint8Array): string {
-    return `${GRID.lengthX}x${GRID.lengthY}x${GRID.lengthZ}:${mask.join(',')}`;
-}
-
-function initBackendScene(mask: Uint8Array, ambientCelsius: number, points: HeatPoint[] = [], physics: PhysicsSettings = DEFAULT_PHYSICS): GridView {
-    const Sim = (globalThis as any).Simulator;
-
-    // Перед повторной настройкой выводим движок из Running.
-    if (backendRunning) {
-        unwrap(Sim.reset());
-        backendRunning = false;
-    }
-
-    // Всегда создаём чистую сцену: init заменяет геометрию и не оставляет
-    // старые источники тепла от предыдущей конфигурации.
-    clearBackendHeatPoints();
-    unwrap(Sim.init({ grid: GRID, solidMask: Array.from(mask) }));
-
-    currentMaskKey = getMaskKey(mask);
-    simulationTime = 0;
-    unwrap(
-        Sim.setPhysicsParams({
-            materialId: physics.materialId,
-            environmentId: physics.environmentId,
-            initialTemp: ambientCelsius + KELVIN,
-            ambientTemp: ambientCelsius + KELVIN,
-        }),
-    );
-
-    backendInitialized = true;
-    backendRunning = false;
-
-    // Все сохранённые точки активны; выделение в интерфейсе на это не влияет.
-    for (const point of points) {
-        sendHeatPoint(point);
-    }
-
-    const view: BackendGridView = unwrap(Sim.getGridView());
-    return {
-        Grid: {
-            LengthX: view.grid.lengthX,
-            LengthY: view.grid.lengthY,
-            LengthZ: view.grid.lengthZ,
-        },
-        Data: view.data,
-    };
-}
-
-function loadGridView(mask: Uint8Array, ambientCelsius: number, points: HeatPoint[] = [], physics: PhysicsSettings = DEFAULT_PHYSICS): GridView {
-    fakeSimTime = 0;
-    simulationTime = 0;
-    if (USE_FAKE) {
-    resetSimulationState();
-        return fakeGridView(mask, ambientCelsius, points);
-    }
-    return initBackendScene(mask, ambientCelsius, points, physics);
-}
-
-// конец заглушки
-
-export type GridData = {
-    lengthX: number;
-    lengthY: number;
-    lengthZ: number;
-    bytes: Uint8Array; // температуры как числа 0..255
-    mask: Uint8Array;  // 1 = ячейка внутри фигуры
-};
-
-// для показа заполняем пустые клетки у границы значениями ближайших клеток тела.
-// Клетки далеко от фигуры всё равно не видны, их трогать не нужно.
+// Клетки вне фигуры хранят температуру среды, а поверхность проходит по границе.
+// Чтобы цвет на краю не смешивался с воздухом, заполняем пустые клетки у границы
+// значениями ближайших клеток тела. Далёкие клетки не видны, их не трогаем.
 function fillOutside(
     bytes: Uint8Array,
     mask: Uint8Array,
-    lengthX: number,
-    lengthY: number,
-    lengthZ: number,
     layers = 2, // на сколько клеток от границы заполняем
 ): void {
+    const { lengthX, lengthY, lengthZ } = GRID;
     const known = Uint8Array.from(mask); // 1 = значение клетки можно использовать
 
     for (let layer = 0; layer < layers; layer++) {
@@ -312,17 +222,9 @@ function fillOutside(
     }
 }
 
-function kelvinArrayToBytes(
-    kelvins: number[],
-    mask: Uint8Array,
-    lengthX: number,
-    lengthY: number,
-    lengthZ: number,
-): Uint8Array {
-    if (kelvins.length !== lengthX * lengthY * lengthZ) {
-        throw new Error('Размер массива не совпадает с размерами сетки');
-    }
-    if (mask.length !== kelvins.length) {
+// Кельвины -> 0..255 по фиксированной шкале T_MIN..T_MAX
+function toBytes(kelvins: number[], mask: Uint8Array): Uint8Array {
+    if (kelvins.length !== mask.length) {
         throw new Error('Размер маски не совпадает с размером данных от бека');
     }
 
@@ -333,157 +235,99 @@ function kelvinArrayToBytes(
         bytes[i] = Math.round(Math.min(1, Math.max(0, t)) * 255);
     }
 
-    fillOutside(bytes, mask, lengthX, lengthY, lengthZ);
+    fillOutside(bytes, mask);
     return bytes;
 }
 
-// Исходное отображение фигуры без обращения к бэку (нужно, в частности, после разрушения).
-function getDefaultGridView(mask: Uint8Array, ambientCelsius: number): GridView {
-    const { lengthX, lengthY, lengthZ } = GRID;
-    const temperature = ambientCelsius + KELVIN;
-    return {
-        Grid: { LengthX: lengthX, LengthY: lengthY, LengthZ: lengthZ },
-        Data: Array(lengthX * lengthY * lengthZ).fill(temperature),
-    };
-}
+// ---------- Что вызывает остальной код ----------
 
-export function getData(shape: Shape, ambientCelsius: number, points: HeatPoint[] = [], physics: PhysicsSettings = DEFAULT_PHYSICS): GridData {
-    const mask = makeMask(shape, GRID.lengthX, GRID.lengthY, GRID.lengthZ);
-
-    const { Grid, Data } = loadGridView(mask, ambientCelsius, points, physics);
-    const lengthX = Grid.LengthX;
-    const lengthY = Grid.LengthY;
-    const lengthZ = Grid.LengthZ;
-
-    const bytes = kelvinArrayToBytes(Data, mask, lengthX, lengthY, lengthZ);
-
-    return { lengthX, lengthY, lengthZ, bytes, mask };
-}
-
-export type CheckResult = {
-    bytes: Uint8Array;
-    message: string;
-    destroyed?: boolean;
-    simulationTime: number;
-};
-
-// Отправляет параметры и точки в бэк, делает шаг расчёта и возвращает обновлённые байты температур
-export function checkSimulation(
+// Собирает сцену заново и возвращает начальные температуры
+export function getData(
     shape: Shape,
     ambientCelsius: number,
     points: HeatPoint[],
-    physics: PhysicsSettings = DEFAULT_PHYSICS,
-): CheckResult {
+    physics: PhysicsSettings,
+): GridData {
     const mask = makeMask(shape, GRID.lengthX, GRID.lengthY, GRID.lengthZ);
+    buildScene(mask, ambientCelsius, points, physics);
 
-    if (USE_FAKE) {
-        fakeSimTime += CHECK_STEP_SEC;
-        simulationTime = fakeSimTime;
-        const { Grid, Data } = fakeGridView(mask, ambientCelsius, points);
-        const bytes = kelvinArrayToBytes(Data, mask, Grid.LengthX, Grid.LengthY, Grid.LengthZ);
+    const view: BackendGridView = unwrap(Sim.getGridView());
         return {
-            bytes,
-            message: `Заглушка проверена (точек: ${points.length}, воздух: ${ambientCelsius} °C)`,
-            simulationTime,
+        lengthX: GRID.lengthX,
+        lengthY: GRID.lengthY,
+        lengthZ: GRID.lengthZ,
+        bytes: toBytes(view.data, mask),
         };
     }
 
-    initBackendScene(mask, ambientCelsius, points, physics);
-    const Sim = (globalThis as any).Simulator;
-    const failure = unwrap(Sim.simulateNext(CHECK_STEP_SEC));
-    simulationTime = failure ? failure.time : Number(unwrap(Sim.getTime()));
+function describeFailure(failure: BackendFailure): string {
+    const material = MATERIALS.find(([id]) => id === failure.materialId)?.[1] ?? failure.materialId;
+    const what = failure.kind === 'melt' ? 'расплавилась' : 'разрушена';
+    const celsius = (failure.temperature - KELVIN).toFixed(1);
+    return `Фигура ${what}: ${material.toLowerCase()}, ${celsius} °C на ${failure.time.toFixed(2)} с`;
+}
+
+// Продвигает расчёт на seconds секунд и читает температуры
+function advance(mask: Uint8Array, ambientCelsius: number, seconds: number): StepResult {
+    // null = интервал пройден; объект = материал достиг предельной температуры
+    const failure: BackendFailure | null = unwrap(Sim.simulateNext(seconds));
 
     if (failure) {
+        // Бек остановился в состоянии MaterialFailed. Следующий запуск соберёт сцену
+        // заново, а пока показываем фигуру в исходном виде (всё при температуре воздуха).
         backendInitialized = false;
         backendRunning = false;
-        currentMaskKey = null;
-        clearBackendHeatPoints();
-        const { Grid, Data } = getDefaultGridView(mask, ambientCelsius);
+        backendIds.clear();
+
+        const cold = new Array<number>(mask.length).fill(ambientCelsius + KELVIN);
         return {
-            bytes: kelvinArrayToBytes(Data, mask, Grid.LengthX, Grid.LengthY, Grid.LengthZ),
-            message: `Фигура разрушена: ${failure.materialId}, ${(failure.temperature - KELVIN).toFixed(1)} °C на ${failure.time.toFixed(2)} с`,
+            bytes: toBytes(cold, mask),
+            simulationTime: failure.time,
             destroyed: true,
-            simulationTime,
+            message: describeFailure(failure),
         };
     }
 
     backendRunning = true;
     const view: BackendGridView = unwrap(Sim.getGridView());
-    const bytes = kelvinArrayToBytes(
-        view.data,
-        mask,
-        view.grid.lengthX,
-        view.grid.lengthY,
-        view.grid.lengthZ,
-    );
-
     return {
-        bytes,
-        message: `Проверка пройдена (шаг ${CHECK_STEP_SEC} с, точек: ${points.length})`,
-        simulationTime,
+        bytes: toBytes(view.data, mask),
+        simulationTime: Number(unwrap(Sim.getTime())),
+        destroyed: false,
+        message: '',
     };
 }
 
-export type StepResult = {
-    bytes: Uint8Array;
-    stopped: boolean;
-    message?: string;
-    simulationTime: number;
-};
-
-// Один шаг симуляции (по умолчанию 0.1 с)
+// Один шаг симуляции. Если сцена не собрана (первый запуск или после разрушения),
+// сначала собирает её.
 export function stepSimulation(
     shape: Shape,
     ambientCelsius: number,
     points: HeatPoint[],
-    dtSeconds = 0.1,
-    physics: PhysicsSettings = DEFAULT_PHYSICS,
+    seconds: number,
+    physics: PhysicsSettings,
 ): StepResult {
     const mask = makeMask(shape, GRID.lengthX, GRID.lengthY, GRID.lengthZ);
+    if (!backendInitialized) buildScene(mask, ambientCelsius, points, physics);
 
-    if (USE_FAKE) {
-        fakeSimTime += dtSeconds;
-        simulationTime = fakeSimTime;
-        const { Grid, Data } = fakeGridView(mask, ambientCelsius, points);
-        const bytes = kelvinArrayToBytes(Data, mask, Grid.LengthX, Grid.LengthY, Grid.LengthZ);
-        return { bytes, stopped: false, simulationTime };
-    }
+    return advance(mask, ambientCelsius, seconds);
+}
 
-    const Sim = (globalThis as any).Simulator;
-    if (!backendInitialized) {
-        initBackendScene(mask, ambientCelsius, points, physics);
-    }
+// Кнопка «Проверить»: отправляет всё в бек заново и считает CHECK_STEP_SEC секунд
+export function checkSimulation(
+    shape: Shape,
+    ambientCelsius: number,
+    points: HeatPoint[],
+    physics: PhysicsSettings,
+): StepResult {
+    const mask = makeMask(shape, GRID.lengthX, GRID.lengthY, GRID.lengthZ);
+    buildScene(mask, ambientCelsius, points, physics);
 
-    const failure = unwrap(Sim.simulateNext(dtSeconds));
-    simulationTime = failure ? failure.time : Number(unwrap(Sim.getTime()));
+    const result = advance(mask, ambientCelsius, CHECK_STEP_SEC);
+    if (result.destroyed) return result;
 
-    if (failure) {
-        // После разрушения показываем исходную модель, а не последний снимок
-        // состояния; следующий запуск заново выполнит init() и setPhysicsParams().
-        backendInitialized = false;
-        backendRunning = false;
-        currentMaskKey = null;
-        clearBackendHeatPoints();
-
-        const { Grid, Data } = getDefaultGridView(mask, ambientCelsius);
         return {
-            bytes: kelvinArrayToBytes(Data, mask, Grid.LengthX, Grid.LengthY, Grid.LengthZ),
-            stopped: true,
-            message: `Фигура разрушена: ${failure.materialId}, ${(failure.temperature - KELVIN).toFixed(1)} °C на ${failure.time.toFixed(2)} с`,
-            simulationTime,
-        };
-    }
-
-    backendRunning = true;
-    const view: BackendGridView = unwrap(Sim.getGridView());
-    
-    const bytes = kelvinArrayToBytes(
-        view.data,
-        mask,
-        view.grid.lengthX,
-        view.grid.lengthY,
-        view.grid.lengthZ,
-    );
-
-    return { bytes, stopped: false, simulationTime };
+        ...result,
+        message: `Проверка пройдена (шаг ${CHECK_STEP_SEC} с, точек: ${points.length})`,
+    };
 }

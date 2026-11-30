@@ -9,6 +9,7 @@ import {
     removeHeatPoint,
     stepSimulation,
     whenBackendReady,
+    MAX_HEAT_POINTS,
     type HeatPoint,
     type HeatPointDraft,
     type MaterialId,
@@ -16,33 +17,31 @@ import {
 } from './data/data';
 import type { Shape } from './data/shapes';
 
-const STEP_MS = 100;
-const STEP_SEC = 0.1;
+const STEP_MS = 100;  // как часто делаем шаг симуляции
+const STEP_SEC = 0.1; // на сколько секунд модели продвигаем за шаг
 
-// start() вызывается только после бека 
+// start() вызывается только после загрузки бека
 function start() {
     const heatPoints: HeatPoint[] = [];
-    const selectedIds = new Set<number>(); // подсвечены = отправлены
+    const selectedIds = new Set<number>(); // подсвеченные точки
     let nextId = 1;
     let draft: HeatPointDraft | null = null;
 
     let currentShape: Shape = 'pyramid';
-    const settings = { ambientCelsius: 20, materialId: 'aluminum' as MaterialId, environmentId: 'air' as EnvironmentId };
+    const settings = {
+        ambientCelsius: 20,
+        materialId: 'aluminum' as MaterialId,
+        environmentId: 'air' as EnvironmentId,
+    };
 
     let simTimer: number | null = null;
-    let stepping = false;
-    let tickCount = 0;
 
-    console.log('[DBG] start() запущен, фигура:', currentShape, 'воздух:', settings.ambientCelsius);
-
-    const layout = document.createElement('div');
-    layout.classList.add('layout');
-
-    const viewport = document.createElement('div');
-    viewport.classList.add('viewport');
+    function showError(err: unknown) {
+        const message = err instanceof Error ? err.message : String(err);
+        panel.setCheckStatus(`Ошибка: ${message}`);
+    }
 
     function pauseSimulation() {
-        console.log('[DBG] pauseSimulation(), simTimer =', simTimer);
         if (simTimer !== null) {
             window.clearInterval(simTimer);
             simTimer = null;
@@ -51,79 +50,54 @@ function start() {
     }
 
     function playSimulation() {
-        console.log('[DBG] playSimulation() вызван, simTimer =', simTimer, 'heatPoints =', heatPoints, 'selectedIds =', [...selectedIds]);
         if (simTimer !== null) return;
         panel.setRunning(true);
         panel.setCheckStatus('Симуляция запущена...');
         
-        const initialPoints = heatPoints;
-        console.log('[DBG] initialPoints перед стартом:', initialPoints);
-        for (const pt of initialPoints) {
-            sendHeatPoint(pt);
-        }
-
-        tickCount = 0;
         simTimer = window.setInterval(() => {
-            if (stepping) return;
-            stepping = true;
-            tickCount++;
             try {
-                const activePoints = heatPoints;
-                const res = stepSimulation(currentShape, settings.ambientCelsius, activePoints, STEP_SEC, settings);
+                const result = stepSimulation(
+                    currentShape, settings.ambientCelsius, heatPoints, STEP_SEC, settings,
+                );
+                viewer.updateTemperatures(result.bytes);
+                panel.setStopwatch(result.simulationTime);
 
-                if (tickCount === 1 || tickCount % 10 === 0) {
-                    let minB = 255, maxB = 0;
-                    for (let i = 0; i < res.bytes.length; i++) {
-                        const v = res.bytes[i];
-                        if (v < minB) minB = v;
-                        if (v > maxB) maxB = v;
-                    }
-                    console.log(`[DBG] tick #${tickCount}: bytes min=${minB}, max=${maxB}, stopped=${res.stopped}`);
-                }
-
-                viewer.updateTemperatures(res.bytes);
-                panel.setStopwatch(res.simulationTime);
-                if (res.stopped) {
+                if (result.destroyed) {
                     pauseSimulation();
-                    if (res.message) panel.setCheckStatus(res.message);
-                    if (res.message?.startsWith('Фигура разрушена:')) {
-                        panel.showDestructionWarning(res.message);
-                    }
+                    panel.setCheckStatus(result.message);
+                    panel.showDestructionWarning(result.message);
                 }
             } catch (err) {
-                console.error('[DBG] ошибка в шаге симуляции:', err);
                 pauseSimulation();
-                const msg = err instanceof Error ? err.message : String(err);
-                panel.setCheckStatus(`Ошибка: ${msg}`);
-            } finally {
-                stepping = false;
+                showError(err);
             }
         }, STEP_MS);
     }
 
+    const layout = document.createElement('div');
+    layout.classList.add('layout');
+
+    const viewport = document.createElement('div');
+    viewport.classList.add('viewport');
+
     const panel = createPanel({
         onShapeChange: (shape) => {
-            console.log('[DBG] onShapeChange:', shape);
             pauseSimulation();
             selectedIds.clear();
+            try {
             show(shape);
+            } catch (err) {
+                showError(err);
+            }
             panel.setHeatPoints(heatPoints, selectedIds);
             refreshMarkers();
         },
 
         onAmbientChange: (celsius) => {
-            console.log('[DBG] onAmbientChange:', celsius);
             pauseSimulation();
             settings.ambientCelsius = celsius;
             selectedIds.clear();
-            try {
-                viewer.updateTemperatures(getData(currentShape, celsius, heatPoints, settings).bytes);
-                panel.setStopwatch(0);
-            } catch (err) {
-                console.error('[DBG] ошибка в onAmbientChange:', err);
-                const msg = err instanceof Error ? err.message : String(err);
-                panel.setCheckStatus(`Ошибка: ${msg}`);
-            }
+            rebuild();
             panel.setHeatPoints(heatPoints, selectedIds);
             refreshMarkers();
         },
@@ -132,17 +106,10 @@ function start() {
             pauseSimulation();
             settings.materialId = materialId;
             settings.environmentId = environmentId;
-            try {
-                viewer.updateTemperatures(getData(currentShape, settings.ambientCelsius, heatPoints, settings).bytes);
-                panel.setStopwatch(0);
-                panel.setCheckStatus('Физические параметры обновлены; расчёт сброшен.');
-            } catch (err) {
-                const msg = err instanceof Error ? err.message : String(err);
-                panel.setCheckStatus(`Ошибка: ${msg}`);
-            }
+            rebuild('Физические параметры обновлены; расчёт сброшен.');
         },
 
-        // подсвеченная точка
+        // клик по сохранённой точке только подсвечивает её
         onHeatPointToggle: (id) => {
             if (selectedIds.has(id)) {
                 selectedIds.delete(id);
@@ -155,24 +122,44 @@ function start() {
         },
 
         onHeatPointSave: (params) => {
+            if (heatPoints.length >= MAX_HEAT_POINTS) {
+                panel.setCheckStatus(`Можно сохранить не больше ${MAX_HEAT_POINTS} точек`);
+                return;
+            }
+
             const point: HeatPoint = { id: nextId, name: `Точка ${nextId}`, ...params };
+            nextId++;
             heatPoints.push(point);
             selectedIds.add(point.id);
-            sendHeatPoint(point);
-            nextId++;
             draft = null;
+
+            try {
+                sendHeatPoint(point); // сразу в бек, в том числе во время расчёта
+            } catch (err) {
+                showError(err);
+            }
             panel.setHeatPoints(heatPoints, selectedIds);
             refreshMarkers();
         },
 
         onHeatPointRemove: (id) => {
-            const idx = heatPoints.findIndex((p) => p.id === id);
-            if (idx === -1) return;
+            const index = heatPoints.findIndex((p) => p.id === id);
+            if (index === -1) return;
+
+            // Убирать источник из идущего расчёта нельзя незаметно: останавливаем расчёт
+            // и говорим об этом. «Пуск» продолжит его уже без этой точки.
+            const wasRunning = simTimer !== null;
+            pauseSimulation();
+
             removeHeatPoint(id);
-            heatPoints.splice(idx, 1);
+            heatPoints.splice(index, 1);
             selectedIds.delete(id);
             panel.setHeatPoints(heatPoints, selectedIds);
             refreshMarkers();
+
+            if (wasRunning) {
+                panel.setCheckStatus('Расчёт остановлен: точка нагрева удалена. «Пуск» продолжит без неё.');
+            }
         },
 
         onPickStart: () => viewer.startPicking((point) => panel.setPickedPosition(point)),
@@ -188,17 +175,15 @@ function start() {
         onCheck: () => {
             pauseSimulation();
             try {
-                const pointsToSend = heatPoints;
-                const result = checkSimulation(currentShape, settings.ambientCelsius, pointsToSend, settings);
+                const result = checkSimulation(
+                    currentShape, settings.ambientCelsius, heatPoints, settings,
+                );
                 viewer.updateTemperatures(result.bytes);
                 panel.setCheckStatus(result.message);
                 panel.setStopwatch(result.simulationTime);
-                if (result.destroyed) {
-                    panel.showDestructionWarning(result.message);
-                }
+                if (result.destroyed) panel.showDestructionWarning(result.message);
             } catch (err) {
-                const msg = err instanceof Error ? err.message : String(err);
-                panel.setCheckStatus(`Ошибка: ${msg}`);
+                showError(err);
             }
         },
 
@@ -227,11 +212,25 @@ function start() {
         viewer.setMarkers(markers);
     }
 
+    // Показывает фигуру с начальными температурами (сцена в беке собирается заново)
     function show(shape: Shape) {
         viewer.showShape(shape, getData(shape, settings.ambientCelsius, heatPoints, settings));
         panel.setStopwatch(0);
         currentShape = shape;
         panel.setActiveShape(shape);
+    }
+
+    // То же для текущей фигуры, когда изменились воздух или физика
+    function rebuild(message?: string) {
+        try {
+            viewer.updateTemperatures(
+                getData(currentShape, settings.ambientCelsius, heatPoints, settings).bytes,
+            );
+            panel.setStopwatch(0);
+            if (message) panel.setCheckStatus(message);
+        } catch (err) {
+            showError(err);
+        }
     }
 
     show(currentShape); // начальная фигура

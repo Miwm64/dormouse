@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { makePaletteTexture } from './ui/palette';
-import { makeGeometry, type Shape } from './data/shapes';
-import type { GridData, SurfacePoint } from './data/data';
+import { makeGeometry, isInside, type Shape } from './data/shapes';
+import type { GridData, Point3D } from './data/data';
+import { MAX_MARKERS, figureVertex, figureFragment, capVertex, capFragment } from './shaders';
 
 export type Marker = {
-    position: SurfacePoint;
+    position: Point3D;
     radius: number; // в ячейках
     state: 'saved' | 'selected' | 'preview';
 };
@@ -15,16 +16,24 @@ export type Viewer = {
 
     updateTemperatures(bytes: Uint8Array): void;
 
+    // пятна точек нагрева (прежние заменяются)
     setMarkers(markers: Marker[]): void;
 
     //срез
     setCut(fraction: number): void;
 
-    /** Ждать клика по фигуре. После первого клика вызовет onPick и сам выключится. */
-    startPicking(onPick: (point: SurfacePoint) => void): void;
+    /** Ждать клика по фигуре или по срезу. После первого клика вызовет onPick и сам выключится. */
+    startPicking(onPick: (point: Point3D) => void): void;
 
     /** Выключить режим выбора точки. */
     stopPicking(): void;
+};
+
+// Цвет пятна: красный, зелёный, синий, насколько заметно (всё от 0 до 1)
+const MARKER_COLORS: Record<Marker['state'], [number, number, number, number]> = {
+    saved: [0.73, 0.73, 0.73, 0.5],
+    selected: [1.0, 0.54, 0.24, 0.8],
+    preview: [0.24, 0.86, 1.0, 0.7],
 };
 
 export function createViewer(container: HTMLElement): Viewer {
@@ -50,41 +59,34 @@ export function createViewer(container: HTMLElement): Viewer {
         renderer.render(scene, camera);
     }).observe(container);
 
+    // Форма среза: картинка 256 x 256 «в этой точке плоскости есть тело или нет».
+    // Считается по той же функции isInside, что и маска для бека, поэтому крышка
+    // совпадает с самой фигурой, а не со ступенчатой сеткой ячеек.
+    const CAP_SIZE = 256;
+    const capBytes = new Uint8Array(CAP_SIZE * CAP_SIZE);
+    const capMask = new THREE.DataTexture(capBytes, CAP_SIZE, CAP_SIZE, THREE.RedFormat, THREE.UnsignedByteType);
+    // линейная выборка слегка расширяет край, это закрывает щели между крышкой и стенками
+    capMask.minFilter = THREE.LinearFilter;
+    capMask.magFilter = THREE.LinearFilter;
+    capMask.unpackAlignment = 1;
+
+    // Значения для шейдеров: общие у фигуры и плоскости среза
     const uniforms = {
         uData: { value: null as THREE.Data3DTexture | null },
-        uMask: { value: null as THREE.Data3DTexture | null }, // где есть тело (нужна для среза)
+        uCapMask: { value: capMask },
         uPalette: { value: makePaletteTexture() },
         uSize: { value: new THREE.Vector3(1, 1, 1) },
         uCut: { value: 1 }, //по y
+        uMarkerPos: { value: Array.from({ length: MAX_MARKERS }, () => new THREE.Vector4()) },
+        uMarkerColor: { value: Array.from({ length: MAX_MARKERS }, () => new THREE.Vector4()) },
+        uMarkerCount: { value: 0 },
     };
 
     const material = new THREE.ShaderMaterial({
         side: THREE.DoubleSide, // рисуем обе стороны граней, чтобы не зависеть от порядка вершин
         uniforms,
-        vertexShader: /* glsl */ `
-        uniform vec3 uSize;
-        varying vec3 vCoord;
-        void main() {
-            // позиция точки на кубе (координата внутри текстуры (0..1))
-            vCoord = position / uSize + 0.5;
-            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-        }
-        `,
-        fragmentShader: /* glsl */ `
-        precision highp sampler3D;
-        uniform sampler3D uData;
-        uniform sampler2D uPalette;
-        uniform float uCut;
-        varying vec3 vCoord;
-
-        void main() {
-            if (uCut < 1.0 && vCoord.y > uCut) discard; // эта часть фигуры срезана
-
-            float t = texture(uData, vCoord).r;  // температура 0..1 на шкале -100..1700
-            vec3 color = texture(uPalette, vec2((t * 255.0 + 0.5) / 256.0, 0.5)).rgb;
-            gl_FragColor = vec4(color, 1.0);
-        }
-        `,
+        vertexShader: figureVertex,
+        fragmentShader: figureFragment,
     });
 
     const figure = new THREE.Mesh(new THREE.BufferGeometry(), material);
@@ -94,65 +96,43 @@ export function createViewer(container: HTMLElement): Viewer {
     const capMaterial = new THREE.ShaderMaterial({
         side: THREE.DoubleSide,
         uniforms,
-        vertexShader: /* glsl */ `
-        uniform vec3 uSize;
-        uniform float uCut;
-        varying vec3 vCoord;
-        void main() {
-            // x и z берём с плоскости, а высота в текстуре всегда равна срезу
-            vCoord = vec3(position.x / uSize.x + 0.5, uCut, position.z / uSize.z + 0.5);
-            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-        }
-        `,
-        fragmentShader: /* glsl */ `
-        precision highp sampler3D;
-        uniform sampler3D uData;
-        uniform sampler3D uMask;
-        uniform sampler2D uPalette;
-        varying vec3 vCoord;
-
-        void main() {
-            if (texture(uMask, vCoord).r < 0.5) discard; // в этой клетке среза тела нет
-
-            float t = texture(uData, vCoord).r;
-            vec3 color = texture(uPalette, vec2((t * 255.0 + 0.5) / 256.0, 0.5)).rgb;
-            gl_FragColor = vec4(color, 1.0);
-        }
-        `,
+        vertexShader: capVertex,
+        fragmentShader: capFragment,
     });
 
     const cap = new THREE.Mesh(new THREE.BufferGeometry(), capMaterial);
     cap.visible = false; // пока нет среза - плоскость не нужна
     scene.add(cap);
 
-    const markerMaterials: Record<Marker['state'], THREE.MeshBasicMaterial> = {
-        saved: new THREE.MeshBasicMaterial({ color: 0xbbbbbb, transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide }),
-        selected: new THREE.MeshBasicMaterial({ color: 0xff8a3d, transparent: true, opacity: 0.8, depthWrite: false, side: THREE.DoubleSide }),
-        preview: new THREE.MeshBasicMaterial({ color: 0x3ddcff, transparent: true, opacity: 0.7, depthWrite: false, side: THREE.DoubleSide }),
-    };
-    const markerGroup = new THREE.Group();
-    scene.add(markerGroup);
-
+    let currentShape: Shape = 'cube';
     let cutFraction = 1;
     let gridSize = { x: 1, y: 1, z: 1 }; // размеры сетки в ячейках
-    let solidMask: Uint8Array | null = null; // 1 = ячейка внутри фигуры
 
-    function isSolid(x: number, y: number, z: number) {
-        if (!solidMask) return false;
-        const ix = Math.min(Math.max(Math.floor(x), 0), gridSize.x - 1);
-        const iy = Math.min(Math.max(Math.floor(y), 0), gridSize.y - 1);
-        const iz = Math.min(Math.max(Math.floor(z), 0), gridSize.z - 1);
-        return solidMask[ix + gridSize.x * (iy + gridSize.y * iz)] === 1;
+    // Попадает ли точка (x, y, z) в фигуру (координаты в ячейках)
+    function isInsideFigure(x: number, y: number, z: number) {
+        return isInside(currentShape, x / gridSize.x, y / gridSize.y, z / gridSize.z);
+    }
+
+    // Пересчитывает форму среза для текущей высоты
+    function updateCapMask() {
+        for (let j = 0; j < CAP_SIZE; j++) {
+            for (let i = 0; i < CAP_SIZE; i++) {
+                const inside = isInside(currentShape, (i + 0.5) / CAP_SIZE, cutFraction, (j + 0.5) / CAP_SIZE);
+                capBytes[i + CAP_SIZE * j] = inside ? 255 : 0;
+            }
+        }
+        capMask.needsUpdate = true;
     }
 
     function placeCap() {
         cap.visible = cutFraction < 1;
         cap.position.set(gridSize.x / 2, cutFraction * gridSize.y, gridSize.z / 2);
+        if (cap.visible) updateCapMask();
     }
 
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
-    let pickCallback: ((point: SurfacePoint) => void) | null = null;
+    let pickCallback: ((point: Point3D) => void) | null = null;
     let downX = 0;
     let downY = 0;
 
@@ -178,7 +158,7 @@ export function createViewer(container: HTMLElement): Viewer {
         const hit = raycaster
             .intersectObjects(cap.visible ? [figure, cap] : [figure])
             .find((h) =>
-                h.object === figure ? h.point.y <= cutY + 1e-6 : isSolid(h.point.x, cutY, h.point.z),
+                h.object === cap ? isInsideFigure(h.point.x, cutY, h.point.z) : h.point.y <= cutY + 1e-6,
             );
         if (!hit) return; // кликнули мимо фигуры: ждём дальше
 
@@ -186,15 +166,7 @@ export function createViewer(container: HTMLElement): Viewer {
         stopPicking();
         // фигура стоит так, что её «коробка» это 0..lengthX и т.д.,
         // поэтому мировые координаты совпадают с номерами ячеек
-        const normal = hit.face?.normal.clone()
-            .applyMatrix3(new THREE.Matrix3().getNormalMatrix(hit.object.matrixWorld))
-            .normalize() ?? new THREE.Vector3(0, 1, 0);
-        // Нормаль должна смотреть наружу, а не внутрь тела.
-        if (normal.dot(raycaster.ray.direction) > 0) normal.negate();
-        callback({
-            x: hit.point.x, y: hit.point.y, z: hit.point.z,
-            normal: { x: normal.x, y: normal.y, z: normal.z },
-        });
+        callback({ x: hit.point.x, y: hit.point.y, z: hit.point.z });
     });
 
     function stopPicking() {
@@ -203,7 +175,6 @@ export function createViewer(container: HTMLElement): Viewer {
     }
 
     let texture: THREE.Data3DTexture | null = null;
-    let maskTexture: THREE.Data3DTexture | null = null;
     let textureBytes: Uint8Array | null = null;
     let cameraPlaced = false;
 
@@ -215,7 +186,7 @@ export function createViewer(container: HTMLElement): Viewer {
     animate();
 
     return {
-        showShape(shape, { lengthX, lengthY, lengthZ, bytes, mask }) {
+        showShape(shape, { lengthX, lengthY, lengthZ, bytes }) {
             texture?.dispose();
 
             textureBytes = bytes.slice();
@@ -230,24 +201,8 @@ export function createViewer(container: HTMLElement): Viewer {
             uniforms.uData.value = texture;
             uniforms.uSize.value.set(lengthX, lengthY, lengthZ);
 
-            // маска: 1 -> 255, чтобы в шейдере «есть тело» читалось как 1.0
-            maskTexture?.dispose();
-            maskTexture = new THREE.Data3DTexture(
-                mask.map((value) => (value ? 255 : 0)),
-                lengthX,
-                lengthY,
-                lengthZ,
-            );
-            maskTexture.format = THREE.RedFormat;
-            maskTexture.type = THREE.UnsignedByteType;
-            maskTexture.minFilter = THREE.NearestFilter; // без размытия: в клетке тело или есть, или нет
-            maskTexture.magFilter = THREE.NearestFilter;
-            maskTexture.unpackAlignment = 1;
-            maskTexture.needsUpdate = true;
-            uniforms.uMask.value = maskTexture;
-
+            currentShape = shape;
             gridSize = { x: lengthX, y: lengthY, z: lengthZ };
-            solidMask = mask;
 
             cap.geometry.dispose();
             cap.geometry = new THREE.PlaneGeometry(lengthX, lengthZ).rotateX(-Math.PI / 2); // горизонтальная
@@ -276,64 +231,15 @@ export function createViewer(container: HTMLElement): Viewer {
             texture.needsUpdate = true;
         },
 
+        // Маркеры рисует шейдер: здесь только записываем его входные данные
         setMarkers(markers) {
-            // Удаляем предыдущие геометрии маркеров, чтобы не копить GPU-ресурсы.
-            for (const child of [...markerGroup.children]) {
-                const mesh = child as THREE.Mesh;
-                mesh.geometry.dispose();
-            }
-            markerGroup.clear();
-            figure.updateMatrixWorld(true);
-
-            for (const marker of markers) {
-                const center = new THREE.Vector3(marker.position.x, marker.position.y, marker.position.z);
-                const normal = marker.position.normal
-                    ? new THREE.Vector3(marker.position.normal.x, marker.position.normal.y, marker.position.normal.z).normalize()
-                    : new THREE.Vector3(0, 1, 0);
-                const helper = Math.abs(normal.y) < 0.9
-                    ? new THREE.Vector3(0, 1, 0)
-                    : new THREE.Vector3(1, 0, 0);
-                const tangentU = new THREE.Vector3().crossVectors(normal, helper).normalize();
-                const tangentV = new THREE.Vector3().crossVectors(normal, tangentU).normalize();
-                const radius = Math.max(0.25, marker.radius);
-                const segments = 48;
-                const lift = 0.025;
-                const vertices: number[] = [
-                    center.x + normal.x * lift,
-                    center.y + normal.y * lift,
-                    center.z + normal.z * lift,
-                ];
-                const surfaceRay = new THREE.Raycaster();
-                const rayDistance = Math.max(2, radius * 2);
-
-                // Каждую точку края проецируем обратно на реальную поверхность фигуры.
-                // Поэтому пятно повторяет кривизну шара и наклон граней, а не лежит в плоскости XZ.
-                for (let i = 0; i < segments; i++) {
-                    const angle = (i / segments) * Math.PI * 2;
-                    const offset = tangentU.clone().multiplyScalar(Math.cos(angle) * radius)
-                        .addScaledVector(tangentV, Math.sin(angle) * radius);
-                    const sample = center.clone().add(offset);
-                    const rayOrigin = sample.clone().addScaledVector(normal, rayDistance);
-                    surfaceRay.set(rayOrigin, normal.clone().negate());
-                    const surfaceHit = surfaceRay.intersectObject(figure, false)[0];
-                    const point = surfaceHit?.point ?? sample;
-                    const lifted = point.clone().addScaledVector(normal, lift);
-                    vertices.push(lifted.x, lifted.y, lifted.z);
-                }
-
-                const indices: number[] = [];
-                for (let i = 0; i < segments; i++) {
-                    const current = i + 1;
-                    const next = ((i + 1) % segments) + 1;
-                    indices.push(0, current, next);
-                }
-                const geometry = new THREE.BufferGeometry();
-                geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
-                geometry.setIndex(indices);
-                geometry.computeVertexNormals();
-                const mesh = new THREE.Mesh(geometry, markerMaterials[marker.state]);
-                markerGroup.add(mesh);
-            }
+            const shown = markers.slice(0, MAX_MARKERS);
+            shown.forEach((marker, i) => {
+                const { x, y, z } = marker.position;
+                uniforms.uMarkerPos.value[i].set(x, y, z, marker.radius);
+                uniforms.uMarkerColor.value[i].set(...MARKER_COLORS[marker.state]);
+            });
+            uniforms.uMarkerCount.value = shown.length;
         },
 
         setCut(fraction) {
