@@ -240,6 +240,6 @@ whenBackendReady()
     .then(start)
     .catch((error: Error) => {
         console.error(error);
-        document.body.style.color = '#fff';
+        document.body.classList.add('startup-error');
         document.body.textContent = `Ошибка запуска: ${error.message}`;
     });

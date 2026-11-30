@@ -44,10 +44,38 @@ export function createPanel(options: {
     const element = document.createElement('aside');
     element.classList.add('side-panel');
 
+    const headingRow = document.createElement('div');
+    headingRow.classList.add('panel-heading');
+
     const heading = document.createElement('h2');
     heading.textContent = 'Параметры';
 
-    element.append(heading);
+    // Переключение только цветовой темы; логика симуляции не затрагивается.
+    const themeButton = document.createElement('button');
+    themeButton.type = 'button';
+    themeButton.classList.add('control-button', 'theme-toggle');
+
+    const savedTheme = localStorage.getItem('dormouse-theme');
+    const initialTheme = savedTheme === 'light' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = initialTheme;
+
+    const updateThemeButton = () => {
+        const isLight = document.documentElement.dataset.theme === 'light';
+        themeButton.textContent = isLight ? '☾ Тёмная' : '☀ Светлая';
+        themeButton.title = isLight ? 'Включить тёмную тему' : 'Включить светлую тему';
+        themeButton.setAttribute('aria-label', themeButton.title);
+    };
+
+    themeButton.addEventListener('click', () => {
+        const nextTheme = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
+        document.documentElement.dataset.theme = nextTheme;
+        localStorage.setItem('dormouse-theme', nextTheme);
+        updateThemeButton();
+    });
+    updateThemeButton();
+
+    headingRow.append(heading, themeButton);
+    element.append(headingRow);
 
     //сохранённые точки нагрева
     const pointsSection = document.createElement('section');
@@ -387,28 +415,19 @@ export function createPanel(options: {
 
     // Предупреждение о разрушении материала.
     const warningOverlay = document.createElement('div');
-    warningOverlay.style.cssText = [
-        'position:fixed', 'inset:0', 'z-index:10000', 'display:none',
-        'align-items:center', 'justify-content:center',
-        'background:rgba(0,0,0,.7)', 'padding:20px',
-    ].join(';');
+    warningOverlay.classList.add('warning-overlay');
 
     const warningDialog = document.createElement('div');
     warningDialog.setAttribute('role', 'alertdialog');
     warningDialog.setAttribute('aria-modal', 'true');
-    warningDialog.style.cssText = [
-        'max-width:420px', 'width:100%', 'padding:24px',
-        'border:1px solid #d97706', 'border-radius:10px',
-        'background:#202020', 'color:#fff',
-        'box-shadow:0 12px 40px rgba(0,0,0,.45)',
-    ].join(';');
+    warningDialog.classList.add('warning-dialog');
 
     const warningTitle = document.createElement('h3');
     warningTitle.textContent = 'Разрушение материала';
-    warningTitle.style.marginTop = '0';
+    warningTitle.classList.add('warning-title');
 
     const warningText = document.createElement('p');
-    warningText.style.whiteSpace = 'pre-wrap';
+    warningText.classList.add('warning-text');
 
     const warningClose = document.createElement('button');
     warningClose.textContent = 'Понятно';

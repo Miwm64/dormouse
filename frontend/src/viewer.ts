@@ -41,6 +41,8 @@ export function createViewer(container: HTMLElement): Viewer {
     scene.background = new THREE.Color(0x111111); //фон 0x111111 - чёрный
     scene.add(new THREE.AxesHelper(200));
 
+
+
     //1 - временное, настоящее ставится в ResizeObserver
     const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 1000);
 
