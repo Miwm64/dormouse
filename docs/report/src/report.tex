@@ -1,0 +1,24 @@
+% Compile with XeLaTeX or Tectonic from this directory.
+\documentclass[12pt,a4paper]{article}
+\usepackage[vmargin=20mm,hmargin=15mm]{geometry}
+\usepackage{fontspec,amsmath,graphicx,xcolor,hyperref}
+\IfFontExistsTF{Times New Roman}{\setmainfont{Times New Roman}}{\setmainfont{Liberation Serif}}
+\hypersetup{colorlinks=true,urlcolor=blue,pdftitle={3D-симуляция распространения тепла по объекту}}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt plus 1pt minus 1pt}
+\setlength{\emergencystretch}{3em}
+\raggedbottom
+\newsavebox{\fitbox}
+\newcommand{\fit}[1]{\sbox{\fitbox}{#1}\ifdim\wd\fitbox>\linewidth
+  \resizebox{\linewidth}{!}{\usebox{\fitbox}}\else\usebox{\fitbox}\fi}
+\newcommand{\formula}[1]{\par\nopagebreak{\centering\fit{$\displaystyle #1$}\par}}
+\begin{document}
+\fontsize{14bp}{20bp}\selectfont
+\input{introduction}
+\input{physics}
+\input{materials}
+\input{heat-transfer}
+\input{derivation}
+\input{experiment}
+\input{validation}
+\end{document}
