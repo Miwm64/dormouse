@@ -1,0 +1,34 @@
+% ФИО вписываются в \person{}. Число строк можно менять.
+\begingroup
+\thispagestyle{empty}
+\setlength{\parskip}{0pt}
+\newcommand{\person}[1]{\par\strut #1\par}
+% Поля титульного листа по образцу: 30 мм слева, 15 мм справа.
+\noindent\hspace*{15mm}\begin{minipage}[t][\dimexpr\textheight-2pt\relax][s]{165mm}
+\centering
+\fontsize{14bp}{19bp}\selectfont
+Федеральное государственное автономное образовательное учреждение
+высшего образования\\[7bp]
+«Национальный исследовательский университет ИТМО»\par
+
+\vspace{\stretch{4}}
+{\bfseries\fontsize{20bp}{24bp}\selectfont Проектная работа\par}
+\vspace{4mm}
+{\bfseries\fontsize{16bp}{20bp}\selectfont
+3D-симуляция распространения тепла по объекту\par}
+
+\vspace{\stretch{2}}
+{\raggedleft
+\textbf{Авторы проекта}\par
+\person{Добкес Михаил Константинович~P3206}
+\person{Пегушина Виктория Александровна~P3206}
+\person{Галицкий Михаил Александрович}
+\vspace{6mm}
+\textbf{Руководитель проекта}\par
+\person{преподаватель Сорокина Елена Константиновна}
+}
+\vspace{\stretch{3}}
+Санкт-Петербург, 2026\par
+\end{minipage}\par
+\clearpage
+\endgroup
