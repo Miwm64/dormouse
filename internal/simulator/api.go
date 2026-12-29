@@ -11,7 +11,7 @@ type SimulatorEngine interface {
 	// Allowed: Ready and MaterialFailed.
 	SetPhysicsParams(params PhysicsParams) error
 
-	// AddHeatPoint creates a heat point
+	// AddHeatPoint requires at least one solid cell center within the radius.
 	// Allowed: Ready and Running.
 	AddHeatPoint(point HeatPoint) (id int, err error)
 
@@ -30,5 +30,7 @@ type SimulatorEngine interface {
 	GetFailure() *FailureEvent
 	GetGridView() (GridView, error)
 	GetRenderSnapshot(stride int) (RenderSnapshot, error)
+	// GetPoint samples the body on the closed grid. It returns false when
+	// no solid cell contributes to the reading.
 	GetPoint(position Point3D) (temperature float64, ok bool)
 }

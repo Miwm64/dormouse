@@ -201,15 +201,18 @@ func defaultEmissivity(id MaterialID) float64 {
 	}
 }
 
+func (point HeatPoint) covers(center Point3D) bool {
+	dx := center.X - point.Position.X
+	dy := center.Y - point.Position.Y
+	dz := center.Z - point.Position.Z
+	return dx*dx+dy*dy+dz*dz <= point.Radius*point.Radius
+}
+
 func (e *Engine) heatTargetAt(center Point3D) float64 {
 	var target float64
 	for _, source := range e.heatPoints {
-		point := source.point
-		dx := center.X - point.Position.X
-		dy := center.Y - point.Position.Y
-		dz := center.Z - point.Position.Z
-		if dx*dx+dy*dy+dz*dz <= point.Radius*point.Radius {
-			target = max(target, point.TargetTemp)
+		if source.point.covers(center) {
+			target = max(target, source.point.TargetTemp)
 		}
 	}
 	return target

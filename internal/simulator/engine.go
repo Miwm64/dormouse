@@ -121,11 +121,43 @@ func (e *Engine) AddHeatPoint(point HeatPoint) (int, error) {
 		return 0, fmt.Errorf("target temperature in kelvins must be positive")
 	}
 
+	if !point.Position.finite() {
+		return 0, fmt.Errorf("heat point coordinates must be finite")
+	}
+	if !e.coversSolidCell(point) {
+		return 0, fmt.Errorf("heat point covers no solid cell centers: move it or increase its radius")
+	}
+
 	id := e.nextHeatPointID
 	e.heatPoints[id] = activeHeatPoint{point, point.Duration}
 	e.nextHeatPointID++
 
 	return id, nil
+}
+
+// Only scan the source's bounding box, including sources on an outer face.
+func (e *Engine) coversSolidCell(point HeatPoint) bool {
+	g := e.grid
+	bounds := func(v float64, length int) (int, int) {
+		cell := func(x float64) int {
+			return int(max(0, min(x/g.CellSize, float64(length-1))))
+		}
+		return cell(v - point.Radius), cell(v + point.Radius)
+	}
+	x0, x1 := bounds(point.Position.X, g.LengthX)
+	y0, y1 := bounds(point.Position.Y, g.LengthY)
+	z0, z1 := bounds(point.Position.Z, g.LengthZ)
+	for z := z0; z <= z1; z++ {
+		for y := y0; y <= y1; y++ {
+			for x := x0; x <= x1; x++ {
+				i := x + g.LengthX*(y+g.LengthY*z)
+				if e.solidMask[i] != 0 && point.covers(e.cellCenter(i)) {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 func (e *Engine) RemoveHeatPoint(id int) error {
@@ -238,66 +270,67 @@ func (e *Engine) GetRenderSnapshot(stride int) (RenderSnapshot, error) {
 	}, nil
 }
 
+func (p Point3D) finite() bool {
+	return !math.IsNaN(p.X) && !math.IsInf(p.X, 0) &&
+		!math.IsNaN(p.Y) && !math.IsInf(p.Y, 0) &&
+		!math.IsNaN(p.Z) && !math.IsInf(p.Z, 0)
+}
+
 func (e *Engine) GetPoint(position Point3D) (float64, bool) {
 	if len(e.temperatures) != len(e.solidMask) || len(e.temperatures) == 0 {
 		return 0, false
 	}
 
-	if math.IsNaN(position.X) || math.IsInf(position.X, 0) ||
-		math.IsNaN(position.Y) || math.IsInf(position.Y, 0) ||
-		math.IsNaN(position.Z) || math.IsInf(position.Z, 0) {
+	if !position.finite() {
 		return 0, false
 	}
 
-	if position.X < 0 || position.X >= float64(e.grid.LengthX)*e.grid.CellSize ||
-		position.Y < 0 || position.Y >= float64(e.grid.LengthY)*e.grid.CellSize ||
-		position.Z < 0 || position.Z >= float64(e.grid.LengthZ)*e.grid.CellSize {
+	if position.X < 0 || position.X > float64(e.grid.LengthX)*e.grid.CellSize ||
+		position.Y < 0 || position.Y > float64(e.grid.LengthY)*e.grid.CellSize ||
+		position.Z < 0 || position.Z > float64(e.grid.LengthZ)*e.grid.CellSize {
 		return 0, false
 	}
 
-	return e.interpolateTemperature(position), true
+	return e.interpolateTemperature(position)
 }
 
-func (e *Engine) interpolateTemperature(position Point3D) float64 {
-	gridCoordinate := func(value float64, length int) (int, int, float64) {
+func (e *Engine) interpolateTemperature(position Point3D) (float64, bool) {
+	type sample struct {
+		index  int
+		weight float64
+	}
+	axis := func(value float64, length int) [2]sample {
 		coordinate := value/e.grid.CellSize - 0.5
-		coordinate = math.Max(0, math.Min(coordinate, float64(length-1)))
-
-		lower := int(math.Floor(coordinate))
-		upper := min(lower+1, length-1)
-		return lower, upper, coordinate - float64(lower)
+		coordinate = max(0, min(coordinate, float64(length-1)))
+		lower := int(coordinate)
+		fraction := coordinate - float64(lower)
+		return [2]sample{{lower, 1 - fraction}, {min(lower+1, length-1), fraction}}
 	}
 
-	x0, x1, tx := gridCoordinate(position.X, e.grid.LengthX)
-	y0, y1, ty := gridCoordinate(position.Y, e.grid.LengthY)
-	z0, z1, tz := gridCoordinate(position.Z, e.grid.LengthZ)
-
-	temperature := func(x, y, z int) float64 {
-		index := x + e.grid.LengthX*(y+e.grid.LengthY*z)
-		return e.temperatures[index]
+	// Renormalize trilinear weights over the body only. Air cells store
+	// ambient temperature and must not cool a surface reading.
+	g := e.grid
+	xs := axis(position.X, g.LengthX)
+	ys := axis(position.Y, g.LengthY)
+	zs := axis(position.Z, g.LengthZ)
+	var sum, weight float64
+	for _, z := range zs {
+		for _, y := range ys {
+			for _, x := range xs {
+				i := x.index + g.LengthX*(y.index+g.LengthY*z.index)
+				if e.solidMask[i] == 0 {
+					continue
+				}
+				w := x.weight * y.weight * z.weight
+				sum += w * e.temperatures[i]
+				weight += w
+			}
+		}
 	}
-
-	c000 := temperature(x0, y0, z0)
-	c100 := temperature(x1, y0, z0)
-	c010 := temperature(x0, y1, z0)
-	c110 := temperature(x1, y1, z0)
-	c001 := temperature(x0, y0, z1)
-	c101 := temperature(x1, y0, z1)
-	c011 := temperature(x0, y1, z1)
-	c111 := temperature(x1, y1, z1)
-
-	lerp := func(a, b, t float64) float64 {
-		return a + (b-a)*t
+	if weight == 0 {
+		return 0, false
 	}
-
-	c00 := lerp(c000, c100, tx)
-	c10 := lerp(c010, c110, tx)
-	c01 := lerp(c001, c101, tx)
-	c11 := lerp(c011, c111, tx)
-	c0 := lerp(c00, c10, ty)
-	c1 := lerp(c01, c11, ty)
-
-	return lerp(c0, c1, tz)
+	return sum / weight, true
 }
 
 func isValidMaterial(id MaterialID) bool {
