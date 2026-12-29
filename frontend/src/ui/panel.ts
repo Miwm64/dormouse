@@ -31,6 +31,7 @@ export type Panel = {
 };
 
 export function createPanel(options: {
+    onSizeChange: (centimeters: number) => void;
     onShapeChange: (shape: Shape) => void;
     onInitialChange: (celsius: number) => void;
     onAmbientChange: (celsius: number) => void;
@@ -156,7 +157,7 @@ export function createPanel(options: {
 
     const radiusLabel = document.createElement('div');
     radiusLabel.classList.add('slider-label');
-    const radiusText = (r: number) => `Радиус: ${r} яч. (${r * (GRID.cellSize * 100)} см)`;
+    const radiusText = (r: number) => `Радиус: ${r} яч. (${Number((r * GRID.cellSize * 100).toFixed(4))} см)`;
     radiusLabel.textContent = radiusText(2);
 
     const radiusInput = document.createElement('input');
@@ -380,9 +381,35 @@ export function createPanel(options: {
     const gridLabel = document.createElement('div');
     gridLabel.className = 'hint grid-info';
     const size = [GRID.lengthX, GRID.lengthY, GRID.lengthZ];
-    gridLabel.textContent = `Сетка: ${size.join(' × ')} яч. · Ребро: ${GRID.cellSize * 100} см. ` +
-        `Габариты: ${size.map(n => n * GRID.cellSize * 100).join(' × ')} см`;
-    shapeSection.append(shapeTitle, shapeList, gridLabel);
+    const sizeLabel = document.createElement('label');
+    sizeLabel.className = 'slider-label';
+    sizeLabel.textContent = 'Размер фигуры, см';
+    const sizeInput = document.createElement('input');
+    sizeInput.type = 'number';
+    sizeInput.className = 'control-button';
+    sizeInput.min = '2';
+    sizeInput.step = '0.1';
+    sizeInput.required = true;
+    sizeInput.value = String(GRID.lengthX * GRID.cellSize * 100);
+    sizeLabel.append(sizeInput);
+
+    function updateDimensions() {
+        const cm = GRID.cellSize * 100;
+        gridLabel.textContent = `Сетка: ${size.join(' × ')} яч. · Ребро: ${Number(cm.toFixed(3))} см. ` +
+            `Габариты: ${size.map(n => Number((n * cm).toFixed(1))).join(' × ')} см`;
+        radiusLabel.textContent = radiusText(radiusInput.valueAsNumber);
+    }
+    updateDimensions();
+    sizeInput.addEventListener('change', () => {
+        if (!sizeInput.reportValidity()) {
+            sizeInput.value = (GRID.lengthX * GRID.cellSize * 100).toFixed(1);
+            return;
+        }
+        options.onSizeChange(sizeInput.valueAsNumber);
+        updateDimensions();
+        updateCut();
+    });
+    shapeSection.append(shapeTitle, shapeList, sizeLabel, gridLabel);
 
     //сечение по y
     const cutSection = document.createElement('section');
@@ -625,7 +652,7 @@ export function createPanel(options: {
                 row.classList.add('button-row');
 
                 const button = document.createElement('button');
-                button.textContent = `${point.name}: ${point.temperature} °C, R = ${point.radius * (GRID.cellSize * 100)} см`;
+                button.textContent = `${point.name}: ${point.temperature} °C, R = ${Number((point.radius * GRID.cellSize * 100).toFixed(4))} см`;
                 button.title = `${sceneCoordinates(point.position)}, ${point.duration} с`;
                 const counter = document.createElement('small');
                 counters.set(point, counter);

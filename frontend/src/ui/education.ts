@@ -172,7 +172,7 @@ export function createEducationPanel() {
         environment.textContent = ENVIRONMENTS.find(([id]) => id === physics.environmentId)![1];
         initial.textContent = temperature(physics.initialTemp);
         ambient.textContent = temperature(physics.ambientTemp);
-        size.textContent = `${report.cellSize * 100} см`;
+        size.textContent = `${Number((report.cellSize * 100).toFixed(3))} см`;
         count.textContent = String(report.solidCells);
         time.textContent = `${report.time.toFixed(2)} с`;
         min.textContent = temperature(report.minTemp);

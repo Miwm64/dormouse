@@ -5,6 +5,7 @@ import { createEducationPanel } from './ui/education';
 import { createPanel } from './ui/panel';
 import { createPaletteLegend } from './ui/palette';
 import {
+    GRID,
     describeFailure,
     remainingTime,
     getData,
@@ -87,7 +88,9 @@ function start() {
         panel.setRunning(true);
         panel.setCheckStatus('');
         // WASM работает синхронно. Ограничиваем порцию расчёта и отдаём управление браузеру.
-        let limit = 0.5;
+        // При уменьшении ячейки устойчивый шаг уменьшается пропорционально квадрату ребра.
+        const initialLimit = Math.min(0.5, 0.5 * (GRID.cellSize / 0.01) ** 2);
+        let limit = initialLimit;
         function tick() {
             const start = performance.now();
             const seconds = Math.min(until - time, limit, STEP_MS * speed / 1000);
@@ -99,7 +102,7 @@ function start() {
                 return;
             }
             const elapsed = Math.max(1, performance.now() - start);
-            limit = Math.min(5, Math.max(STEP_SEC, Math.round(seconds * 300 / elapsed) / 10));
+            limit = Math.min(5, Math.max(Math.min(initialLimit, STEP_SEC), Math.round(seconds * 3000 / elapsed) / 100));
             simTimer = window.setTimeout(tick, Math.max(0, seconds * 1000 / speed - elapsed));
         }
         simTimer = window.setTimeout(tick, STEP_MS);
@@ -112,6 +115,12 @@ function start() {
     viewport.classList.add('viewport');
 
     const panel = createPanel({
+        onSizeChange: (centimeters) => {
+            // Сохраняем разрешение и относительное положение источников.
+            GRID.cellSize = centimeters / (100 * GRID.lengthX);
+            rebuild();
+        },
+
         onShapeChange: (shape) => {
             if (shape === currentShape) return;
             pauseSimulation();
