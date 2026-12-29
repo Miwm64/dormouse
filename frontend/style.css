@@ -669,3 +669,20 @@ canvas {
   width: 100%;
   margin-top: 8px;
 }
+
+@media (max-width: 760px) {
+  .palette-legend { max-width: calc(100% - 12px); }
+  .side-panel .panel-heading,
+  .side-panel .button-row { flex-wrap: wrap; }
+  .side-panel .point-menu { padding: 8px; }
+  .side-panel .control-button {
+    padding: 8px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+}
+
+@media (max-width: 520px) {
+  .side-panel .shape-list { grid-template-columns: 1fr; }
+  .side-panel .point-menu .button-row { flex-direction: column; }
+}
