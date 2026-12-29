@@ -1,51 +1,47 @@
 \clearpage
-\begingroup
-\fontsize{13bp}{17bp}\selectfont
-\setlength{\parskip}{4pt}
-\section*{Проверка модели на примере нагрева медной нити}
+\section{Проверка модели на примере медной нити}
 
 В первом приближении считаем, что температура медной нити меняется только вдоль её длины. Чтобы проверить ячеечную формулу, сравним расчёт при постоянных коэффициентах с аналитическим решением.
 
-\subsection*{Исходные данные}
+\subsection{Исходные данные}
 
 Нить длиной 40~мм состоит из 40 кубических ячеек с ребром $l=1$~мм. Площадь сечения $A=l^2$, периметр $P=4l$. Начальная температура нити и температура воздуха равны 20~°C. Первую ячейку поддерживаем при 100~°C.
 
 Начало координат — центр первой ячейки. Центр последней находится при $x=39$~мм, свободный торец — при $L=39{,}5$~мм.
 
-\subsection*{Аналитическое решение}
+\subsection{Аналитическое решение}
 
 Для постоянных коэффициентов принимаем температуру поверхности 60~°C и температуру плёнки 40~°C. По таблицам проекта
 \formula{\lambda=382{,}94~\text{Вт/(м·К)},\quad a=111\cdot10^{-6}~\text{м²/с},\quad \lambda_{\text{возд}}=0{,}02714~\text{Вт/(м·К)}.}
 
-При $Nu=1$ и $\varepsilon=0{,}8$ рассчитаем коэффициенты конвективной и лучистой теплоотдачи [3] в Вт/(м²·К):
+При $Nu=1$ и $\varepsilon=0{,}8$ рассчитаем коэффициенты конвективной и лучистой теплоотдачи~\cite{openstax} в Вт/(м²·К):
 \formula{h_{\text{конв}}=\frac{\lambda_{\text{возд}}}{l}=27{,}14,\qquad
 h_{\text{изл}}=0{,}8\,\sigma(333{,}15+293{,}15)(333{,}15^2+293{,}15^2)\approx5{,}59.}
 \formula{h=h_{\text{конв}}+h_{\text{изл}}\approx32{,}73~\text{Вт/(м²·К)}.}
 
-Число Био $Bi=hA/(P\lambda)\approx2{,}1\cdot10^{-5}$ позволяет пренебречь перепадом температуры по сечению [1]. Для $\theta(x)=T(x)-T_{\text{ср}}$ стационарное уравнение имеет вид
+Число Био $Bi=hA/(P\lambda)\approx2{,}1\cdot10^{-5}$ позволяет пренебречь перепадом температуры по сечению~\cite{mit-fin}. Для $\theta(x)=T(x)-T_{\text{ср}}$ стационарное уравнение имеет вид
 \formula{\lambda A\,\frac{d^2\theta}{dx^2}-hP\theta=0,\qquad
 m=\sqrt{\frac{hP}{\lambda A}}\approx18{,}49~\text{м}^{-1}.}
 
-Граничные условия на нагретом конце и на торце с теплоотдачей [2]:
+Граничные условия на нагретом конце и на торце с теплоотдачей~\cite{uw-fin}:
 \formula{\theta(0)=80~\text{К},\qquad -\lambda\theta'(L)=h\theta(L).}
 
-Распределение температуры в °C при $x$ и $L$ в метрах [2]:
+Распределение температуры в °C при $x$ и $L$ в метрах~\cite{uw-fin}:
 \formula{T(x)=20+80\,\frac{\cosh\!\bigl(m(L-x)\bigr)+b\sinh\!\bigl(m(L-x)\bigr)}
 {\cosh(mL)+b\sinh(mL)},\qquad b=\frac{h}{m\lambda}.}
 
-\subsection*{Численное решение}
+\subsection{Численное решение}
 
 В контрольном расчёте используем те же постоянные коэффициенты. Для промежуточных ячеек $N=4$, для последней $N=5$. При шаге $\Delta t=1$~мс
 \formula{Y=\frac{a\Delta t}{l^2}=0{,}111,\qquad SR=\frac{hl}{\lambda}\approx8{,}55\cdot10^{-5}.}
 
 В симуляторе свойства меди и воздуха зависят от температуры, шаг по времени выбирается автоматически. При $Ra<1708$ в проверенной версии программы принято $Nu=1$.
 
-\clearpage
-\subsection*{Сравнение результатов}
+\subsection{Сравнение результатов}
 
 С 100-й по 120-ю секунду температура каждой ячейки изменилась менее чем на 0,001~К. В таблице приведены значения на 120-й секунде. Разность равна $T_{\text{сим}}-T_{\text{аналит}}$.
 
-\begin{center}
+\begin{reporttable}{Температура вдоль нити на 120-й секунде}
 \fit{\begin{tabular}{|r|r|r|r|r|}\hline
 $x$, мм & Аналитика, °C & \shortstack{Постоянные\\коэффициенты, °C} & Симулятор, °C & Разность, К \\ \hline
 0  & 100,000 & 100,000 & 100,000 & 0,000 \\ \hline
@@ -55,32 +51,23 @@ $x$, мм & Аналитика, °C & \shortstack{Постоянные\\коэф
 30 & 83,394 & 83,394 & 82,652 & $-0{,}742$ \\ \hline
 39 & 82,383 & 82,384 & 81,606 & $-0{,}777$ \\ \hline
 \end{tabular}}
-\end{center}
+\end{reporttable}
 
 \begin{center}
-\includegraphics[width=\linewidth]{wire-profile.png}\par
-{\small Распределение температуры вдоль нити на 120-й секунде.}
+\begin{minipage}{\linewidth}\centering
+\includegraphics[width=\linewidth,height=0.30\textheight,keepaspectratio]{wire-profile.png}\par
+{\tableformat\refstepcounter{figure}\textbf{Рисунок~\thefigure}~--- Распределение температуры вдоль нити на 120-й секунде.}
+\end{minipage}
 \end{center}
 
 Максимальное отклонение от аналитического решения по всем 40 ячейкам составило менее 0,001~К при постоянных коэффициентах и 0,78~К в симуляторе.
 
-\subsection*{Нагрев нити в точке $x=20$~мм}
+\subsection{Изменение температуры во времени}
 
-\begin{center}
+\begin{reporttable}{Температура нити в точке $x=20$~мм}
 \fit{\begin{tabular}{|r|r|r|r|r|r|r|}\hline
 Время, с & 2 & 5 & 10 & 20 & 40 & 100 \\ \hline
 Постоянные коэффициенты, °C & 46,76 & 66,09 & 79,55 & 85,76 & 86,57 & 86,58 \\ \hline
 Симулятор, °C & 46,87 & 66,14 & 79,36 & 85,23 & 85,95 & 85,96 \\ \hline
 \end{tabular}}
-\end{center}
-
-\subsection*{Источники и воспроизведение расчёта}
-{\small
-[1] MIT. \href{https://web.mit.edu/16.unified/www/FALL/thermodynamics/notes/node128.html}{Heat Transfer From a Fin, раздел 18.2}. Число Био и уравнение теплового баланса ребра.
-
-[2] University of Washington. \href{https://courses.washington.edu/mengr331/lab/Pin\%20Fin\%20Lab\%20Sample\%20Report.pdf\#page=3}{Pin Fin Lab Sample Report, с.~3, пункт 4.3}. Граничное условие и распределение температуры при теплоотдаче с торца.
-
-[3] OpenStax. \href{https://openstax.org/books/university-physics-volume-2/pages/1-6-mechanisms-of-heat-transfer}{University Physics, Vol.~2, раздел 1.6, Radiation}. Лучистый теплообмен с окружающей средой.
-
-\par}
-\endgroup
+\end{reporttable}
