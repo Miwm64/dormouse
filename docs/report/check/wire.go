@@ -77,6 +77,9 @@ func main() {
 			prev[i] = c
 		}
 		fmt.Println(sec, prev[20], u[20], change)
+		if sec == 120 && !(change < 0.001) {
+			panic("wire did not reach steady state")
+		}
 	}
 	fmt.Println("x_mm, analytic, control, engine")
 	var maxControl, maxEngine float64
@@ -87,4 +90,15 @@ func main() {
 		fmt.Printf("%d %.8f %.8f %.8f\n", i, exact, u[i], c)
 	}
 	fmt.Println("max errors", maxControl, maxEngine)
+	if !(maxControl < 0.001) {
+		panic("constant-coefficient solution disagrees with the analytical profile")
+	}
+	for _, i := range []int{20, 39} {
+		p := sim.Point3D{X: (float64(i) + 0.5) * dx, Y: dx / 2, Z: dx / 2}
+		report, err := e.GetEducationReport(&p)
+		check(err)
+		cell := report.Cell
+		fmt.Printf("x=%d mm: Ra=%.5f mean_Nu=%.5f h_conv=%.5f h_rad=%.5f\n",
+			i, *cell.Rayleigh, *cell.Nusselt, cell.HConvection, cell.HRadiation)
+	}
 }
