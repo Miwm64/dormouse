@@ -781,3 +781,14 @@ canvas {
   .topbar { padding: 8px 12px; gap: 6px 10px; }
   .app-title { font-size: 15px; padding-left: 10px; }
 }
+
+.dimensions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  align-items: end;
+  gap: 0 10px;
+}
+
+.dimensions label { min-width: 0; }
+.geometry .grid-info { margin: 10px 0; white-space: pre-line; }
+.geometry button { width: 100%; text-align: center; }

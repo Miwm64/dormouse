@@ -11,6 +11,28 @@ export const SHAPES: { id: Shape; label: string }[] = [
     { id: 'cone', label: 'Конус' },
 ];
 
+// Для тел вращения X и Z задаются одним диаметром.
+export const DIMENSIONS: Record<Shape, string[]> = {
+    cube: ['Ребро'],
+    sphere: ['Диаметр'],
+    cylinder: ['Диаметр', 'Высота'],
+    cone: ['Диаметр основания', 'Высота'],
+    pyramid: ['Ширина основания', 'Высота', 'Глубина основания'],
+    tetrahedron: ['Размер по X', 'Размер по Y', 'Размер по Z'],
+};
+
+// Ребро ячейки одинаково по всем осям. Округляем только число ячеек.
+export function makeGrid(sizesCm: number[], resolution: number): SimulatorGridSpec {
+    const [x, y = x, z = x] = sizesCm;
+    const edge = Math.max(x, y, z) / resolution;
+    return {
+        lengthX: Math.round(x / edge),
+        lengthY: Math.round(y / edge),
+        lengthZ: Math.round(z / edge),
+        cellSize: edge / 100,
+    };
+}
+
 const inside: Record<Shape, (u: number, v: number, w: number) => boolean> = {
     cube: () => true,
 

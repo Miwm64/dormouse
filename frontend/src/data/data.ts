@@ -86,6 +86,35 @@ let mask: Uint8Array;
 let temperatures: number[];
 const backendIds = new Map<number, number>();
 
+// Переносим центры в относительных координатах. При смене разрешения
+// сохраняем физический радиус, но источник не может быть меньше одной ячейки.
+export function remapHeatPoints(points: HeatPoint[], shape: Shape, grid: SimulatorGridSpec) {
+    if (!points.length) return [];
+    const { lengthX, lengthY, lengthZ } = grid;
+    const scale = Math.max(lengthX, lengthY, lengthZ) / Math.max(GRID.lengthX, GRID.lengthY, GRID.lengthZ);
+    const nextMask = makeMask(shape, lengthX, lengthY, lengthZ);
+    const delta = (n: number, center: number) => (n + 0.5) * grid.cellSize - center * grid.cellSize;
+    return points.map(point => ({
+        ...point,
+        radius: Math.max(1, point.radius * scale),
+        position: {
+            x: point.position.x / GRID.lengthX * lengthX,
+            y: point.position.y / GRID.lengthY * lengthY,
+            z: point.position.z / GRID.lengthZ * lengthZ,
+        },
+    })).filter(({ position, radius }) => {
+        // У острой вершины новая сетка может не содержать ячеек в зоне нагрева.
+        return nextMask.some((solid, i) => {
+            if (!solid) return false;
+            const x = i % lengthX;
+            const y = Math.floor(i / lengthX) % lengthY;
+            const z = Math.floor(i / (lengthX * lengthY));
+            return delta(x, position.x) ** 2 + delta(y, position.y) ** 2 + delta(z, position.z) ** 2
+                <= (radius * grid.cellSize) ** 2;
+        });
+    });
+}
+
 export function sendHeatPoint(point: HeatPoint): void {
     const id = unwrap(Simulator.addHeatPoint({
         position: toMeters(point.position),

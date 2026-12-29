@@ -1,4 +1,4 @@
-import { SHAPES, type Shape } from '../data/shapes';
+import { DIMENSIONS, makeGrid, makeMask, SHAPES, type Shape } from '../data/shapes';
 import {
     GRID, remainingTime, sceneCoordinates,
     T_MIN,
@@ -31,8 +31,7 @@ export type Panel = {
 };
 
 export function createPanel(options: {
-    onSizeChange: (centimeters: number) => void;
-    onShapeChange: (shape: Shape) => void;
+    onGeometryChange: (shape: Shape, grid: SimulatorGridSpec) => boolean;
     onInitialChange: (celsius: number) => void;
     onAmbientChange: (celsius: number) => void;
     onPhysicsChange: (materialId: MaterialId, environmentId: EnvironmentId) => void;
@@ -404,43 +403,87 @@ export function createPanel(options: {
         const button = document.createElement('button');
         button.textContent = label;
         button.classList.add('control-button');
-        button.addEventListener('click', () => options.onShapeChange(id));
+        button.addEventListener('click', () => {
+            if (id === activeShape) return;
+            options.onGeometryChange(id, makeGrid(dimensions(id), saved.get(id)?.resolution ?? resolution));
+        });
         shapeList.appendChild(button);
         buttons.set(id, button);
     }
 
+    let activeShape: Shape;
+    let resolution = GRID.lengthX;
+    const saved = new Map<Shape, { sizes: number[]; resolution: number }>();
+    const dimensions = (shape: Shape) => saved.get(shape)?.sizes ?? DIMENSIONS[shape].map(() => 20);
+    const geometry = document.createElement('form');
+    geometry.className = 'geometry';
+    const fields = document.createElement('div');
+    fields.className = 'dimensions';
+
+    function numberField(parent: HTMLElement, title: string, value: number, min: number, step: number) {
+        const label = document.createElement('label');
+        label.className = 'slider-label';
+        label.textContent = title;
+        const input = document.createElement('input');
+        input.type = 'number';
+        input.className = 'control-button';
+        input.min = String(min);
+        input.step = String(step);
+        input.required = true;
+        input.valueAsNumber = value;
+        label.append(input);
+        parent.append(label);
+        return input;
+    }
+
+    geometry.append(fields);
+    const count = numberField(geometry, 'Дискретизация', resolution, 4, 1);
+    count.max = '40';
+    const help = document.createElement('div');
+    help.className = 'hint';
+    help.textContent = 'От 4 до 40 ячеек вдоль самой длинной стороны. Чем мельче сетка, тем дольше расчёт.';
     const gridLabel = document.createElement('div');
     gridLabel.className = 'hint grid-info';
-    const size = [GRID.lengthX, GRID.lengthY, GRID.lengthZ];
-    const sizeLabel = document.createElement('label');
-    sizeLabel.className = 'slider-label';
-    sizeLabel.textContent = 'Размер фигуры, см';
-    const sizeInput = document.createElement('input');
-    sizeInput.type = 'number';
-    sizeInput.className = 'control-button';
-    sizeInput.min = '2';
-    sizeInput.step = '0.1';
-    sizeInput.required = true;
-    sizeInput.value = String(GRID.lengthX * GRID.cellSize * 100);
-    sizeLabel.append(sizeInput);
+    const apply = document.createElement('button');
+    apply.className = 'control-button';
+    apply.textContent = 'Применить';
+    geometry.append(help, gridLabel, apply);
+    shapeSection.append(shapeTitle, shapeList, geometry);
 
-    function updateDimensions() {
-        const cm = GRID.cellSize * 100;
-        gridLabel.textContent = `Сетка: ${size.join(' × ')} яч. · Ребро: ${Number(cm.toFixed(3))} см. ` +
-            `Габариты: ${size.map(n => Number((n * cm).toFixed(1))).join(' × ')} см`;
-        radiusLabel.textContent = radiusText(radiusInput.valueAsNumber);
-    }
-    updateDimensions();
-    sizeInput.addEventListener('change', () => {
-        if (!sizeInput.reportValidity()) {
-            sizeInput.value = (GRID.lengthX * GRID.cellSize * 100).toFixed(1);
+    let sizeInputs: HTMLInputElement[] = [];
+    function previewGrid() {
+        apply.disabled = true;
+        if (!geometry.checkValidity()) {
+            gridLabel.textContent = 'Укажите размеры от 2 см и целое число ячеек от 4 до 40.';
             return;
         }
-        options.onSizeChange(sizeInput.valueAsNumber);
-        updateDimensions();
-        updateCut();
+        const sizes = sizeInputs.map(input => input.valueAsNumber);
+        const grid = makeGrid(sizes, count.valueAsNumber);
+        const { lengthX, lengthY, lengthZ, cellSize } = grid;
+        const axes = [lengthX, lengthY, lengthZ];
+        if (Math.min(...axes) < 2) {
+            gridLabel.textContent = 'Увеличьте дискретизацию или размер короткой стороны. По каждой оси нужно хотя бы две ячейки.';
+            return;
+        }
+        const mask = makeMask(activeShape, lengthX, lengthY, lengthZ);
+        const solid = mask.reduce((sum, cell) => sum + cell, 0);
+        const cm = (n: number) => Number((cellSize * 100 * n).toFixed(3));
+        gridLabel.textContent = `Сетка: ${axes.join(' × ')} = ${mask.length} яч. В теле: ${solid}.\n` +
+            `Ребро ячейки: ${cm(1)} см.\nРазмеры по сетке (X × Y × Z): ${axes.map(cm).join(' × ')} см.`;
+        apply.disabled = !solid || (resolution === count.valueAsNumber &&
+            dimensions(activeShape).every((n, i) => n === sizes[i]));
+        return { sizes, grid };
+    }
+
+    geometry.addEventListener('input', previewGrid);
+    geometry.addEventListener('submit', (event) => {
+        event.preventDefault();
+        const preview = previewGrid();
+        if (!preview || apply.disabled || !options.onGeometryChange(activeShape, preview.grid)) return;
+        resolution = count.valueAsNumber;
+        saved.set(activeShape, { sizes: preview.sizes, resolution });
+        previewGrid();
     });
-    shapeSection.append(shapeTitle, shapeList, sizeLabel, gridLabel);
 
     // Сечение
     const cutSection = document.createElement('section');
@@ -470,7 +513,8 @@ export function createPanel(options: {
     cutInput.setAttribute('aria-label', 'Высота среза');
     function updateCut() {
         cutAxis.disabled = cutInput.disabled = !cutToggle.checked;
-        const length = cutInput.valueAsNumber * GRID.lengthX * GRID.cellSize;
+        const cells = { x: GRID.lengthX, y: GRID.lengthY, z: GRID.lengthZ };
+        const length = cutInput.valueAsNumber * cells[cutAxis.value as keyof Point3D] * GRID.cellSize;
         cutLabel.textContent = cutToggle.checked
             ? `${cutAxis.value.toUpperCase()}: ${cutInput.value} % (${Number(length.toFixed(3))} см)` : 'Срез выключен';
     }
@@ -675,6 +719,19 @@ export function createPanel(options: {
         topbar,
         toggleButton,
         setActiveShape(shape) {
+            if (activeShape !== shape) {
+                activeShape = shape;
+                fields.replaceChildren();
+                const sizes = dimensions(shape);
+                sizeInputs = DIMENSIONS[shape].map((name, i) =>
+                    numberField(fields, name + ', см', sizes[i], 2, 0.1));
+                resolution = saved.get(shape)?.resolution ?? resolution;
+                count.valueAsNumber = resolution;
+                previewGrid();
+            }
+            updateCut();
+            radiusInput.max = String(Math.max(GRID.lengthX, GRID.lengthY, GRID.lengthZ) / 2);
+            radiusLabel.textContent = radiusText(radiusInput.valueAsNumber);
             for (const [id, button] of buttons) {
                 button.classList.toggle('active', id === shape);
             }

@@ -8,6 +8,7 @@ import {
     GRID,
     describeFailure,
     remainingTime,
+    remapHeatPoints,
     getData,
     sendHeatPoint,
     removeHeatPoint,
@@ -116,20 +117,18 @@ function start() {
     viewport.classList.add('viewport');
 
     const panel = createPanel({
-        onSizeChange: (centimeters) => {
-            // Сохраняем разрешение и относительное положение источников.
-            GRID.cellSize = centimeters / (100 * GRID.lengthX);
-            rebuild();
-        },
-
-        onShapeChange: (shape) => {
-            if (shape === currentShape) return;
-            pauseSimulation();
-            if ((heatPoints.length || draft) && !window.confirm('Смена формы удалит точки нагрева. Продолжить?')) return;
-            heatPoints.length = 0;
-            selectedIds.clear();
-            nextId = 1;
-            rebuild(shape);
+        onGeometryChange: (shape, grid) => {
+            const points = shape === currentShape ? remapHeatPoints(heatPoints, shape, grid) : [];
+            const removed = heatPoints.filter(old => !points.some(p => p.id === old.id));
+            if (removed.length || draft) {
+                const warning = removed.length ? `Будут удалены источники: ${removed.map(p => p.name).join(', ')}. ` : '';
+                if (!window.confirm(warning + 'Изменение геометрии сбросит расчёт и закроет редактор точки. Продолжить?')) return false;
+            }
+            heatPoints.splice(0, heatPoints.length, ...points);
+            for (const point of removed) selectedIds.delete(point.id);
+            if (shape !== currentShape) nextId = 1;
+            Object.assign(GRID, grid);
+            return rebuild(shape, true);
         },
 
         onInitialChange: (celsius) => {
@@ -268,12 +267,12 @@ function start() {
         viewer?.setMarkers(markers);
     }
 
-    function rebuild(shape: Shape = currentShape) {
+    function rebuild(shape: Shape = currentShape, geometryChanged = false) {
         pauseSimulation();
         panel.closeDraft();
         try {
             const data = getData(shape, heatPoints, settings);
-            if (shape !== currentShape) viewer!.showShape(shape, data);
+            if (geometryChanged) viewer!.showShape(shape, data);
             else viewer!.updateTemperatures(data.bytes);
             currentShape = shape;
             time = 0;
@@ -284,8 +283,10 @@ function start() {
             panel.setHeatPoints(heatPoints, selectedIds);
             panel.setCheckStatus('Расчёт сброшен.');
             refreshMarkers();
+            return true;
         } catch (err) {
             showError(err);
+            return false;
         }
     }
 

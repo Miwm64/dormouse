@@ -359,7 +359,6 @@ export function createViewer(container: HTMLElement, onProbeChange: (point: Poin
 
     let texture: THREE.Data3DTexture | null = null;
     let textureBytes: Uint8Array | null = null;
-    let cameraPlaced = false;
 
     function setTheme(theme: 'dark' | 'light') {
         const dark = theme === 'dark';
@@ -420,6 +419,7 @@ export function createViewer(container: HTMLElement, onProbeChange: (point: Poin
             uniforms.uSize.value.set(lengthX, lengthY, lengthZ);
 
             currentShape = shape;
+            const resize = gridSize.x !== lengthX || gridSize.y !== lengthY || gridSize.z !== lengthZ;
             gridSize = { x: lengthX, y: lengthY, z: lengthZ };
 
             // Сетка лежит под основанием фигуры и масштабируется под её габариты.
@@ -427,7 +427,7 @@ export function createViewer(container: HTMLElement, onProbeChange: (point: Poin
             const sceneScale = Math.max(lengthX, lengthY, lengthZ);
             gridFadeUniforms.uGridFadeStart.value = Math.max(1, sceneScale * 1.5);
             gridFadeUniforms.uGridFadeEnd.value = Math.max(2, sceneScale * 4);
-            gridHelper.scale.set(200, 1, 200);
+            gridHelper.scale.set(10 * sceneScale, 1, 10 * sceneScale);
             gridHelper.position.set(lengthX / 2, -0.02, lengthZ / 2);
 
             placeCap();
@@ -442,11 +442,10 @@ export function createViewer(container: HTMLElement, onProbeChange: (point: Poin
             edges.geometry = new THREE.EdgesGeometry(figure.geometry, 30);
             edges.position.copy(figure.position);
 
-            if (!cameraPlaced) { //чтоб не "скакала" камера
-                const size = Math.max(lengthX, lengthY, lengthZ);
-                camera.position.set(size * 2, size * 1.7, size * 2);
+            if (resize) {
+                camera.position.set(1.5, 1.2, 1.5).multiplyScalar(sceneScale).add(controls.target);
+                controls.update();
                 controls.saveState();
-                cameraPlaced = true;
             }
         },
 
