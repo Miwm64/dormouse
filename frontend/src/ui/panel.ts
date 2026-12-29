@@ -42,6 +42,7 @@ export function createPanel(options: {
     onPickCancel: () => void;
     onDraftChange: (draft: HeatPointDraft | null) => void;
     onCutChange: (percent: number) => void;
+    onResetView: () => void;
     onReset: () => void;
     onStep: () => void;
     onSpeedChange: (speed: number) => void;
@@ -375,35 +376,47 @@ export function createPanel(options: {
         buttons.set(id, button);
     }
 
-    shapeSection.append(shapeTitle, shapeList);
+    const gridLabel = document.createElement('div');
+    gridLabel.className = 'hint grid-info';
+    const size = [GRID.lengthX, GRID.lengthY, GRID.lengthZ];
+    gridLabel.textContent = `Сетка: ${size.join(' × ')} яч. · Ребро: ${GRID.cellSize * 100} см. ` +
+        `Габариты: ${size.map(n => n * GRID.cellSize * 100).join(' × ')} см`;
+    shapeSection.append(shapeTitle, shapeList, gridLabel);
 
     //сечение по y
     const cutSection = document.createElement('section');
 
     const cutTitle = document.createElement('h3');
-    cutTitle.textContent = 'Сечение';
+    const cutToggle = document.createElement('input');
+    cutToggle.type = 'checkbox';
+    const cutToggleLabel = document.createElement('label');
+    cutToggleLabel.append(cutToggle, ' Сечение');
+    cutTitle.append(cutToggleLabel);
 
     const cutBox = document.createElement('div');
     cutBox.classList.add('slider');
 
     const cutLabel = document.createElement('div');
     cutLabel.classList.add('slider-label');
-    cutLabel.textContent = 'Срез по высоте (y): 100 %';
-
     const cutInput = document.createElement('input');
     cutInput.type = 'range';
     cutInput.min = '0';
     cutInput.max = '100';
-    cutInput.step = '1';
-    cutInput.value = '100';
-
-    cutInput.addEventListener('input', () => {
-        cutLabel.textContent = `Срез по высоте (y): ${cutInput.value} %`;
-        options.onCutChange(Number(cutInput.value));
-    });
-
-    cutBox.append(cutLabel, cutInput);
-    cutSection.append(cutTitle, cutBox);
+    cutInput.value = '50';
+    cutInput.setAttribute('aria-label', 'Высота среза');
+    function updateCut() {
+        cutInput.disabled = !cutToggle.checked;
+        const height = cutInput.valueAsNumber * GRID.lengthY * GRID.cellSize;
+        cutLabel.textContent = cutToggle.checked
+            ? `Высота: ${cutInput.value} % (${height.toFixed(1)} см)` : 'Срез выключен';
+    }
+    function applyCut() {
+        updateCut();
+        options.onCutChange(cutToggle.checked ? cutInput.valueAsNumber : 100);
+    }
+    updateCut();
+    cutInput.addEventListener('input', applyCut);
+    cutToggle.addEventListener('change', applyCut);
 
     function button(label: string, action: () => void) {
         const element = document.createElement('button');
@@ -412,6 +425,9 @@ export function createPanel(options: {
         element.addEventListener('click', action);
         return element;
     }
+
+    cutBox.append(cutLabel, cutInput);
+    cutSection.append(cutTitle, cutBox, button('Сбросить вид', options.onResetView));
 
     const checkSection = document.createElement('section');
     const speedLabel = document.createElement('label');

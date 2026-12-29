@@ -22,6 +22,7 @@ export type Viewer = {
 
     //срез
     setCut(fraction: number): void;
+    resetView(): void;
 
     /** Ждать клика по фигуре или по срезу. После первого клика вызовет onPick и сам выключится. */
     startPicking(onPick: (point: Point3D) => void): void;
@@ -413,6 +414,7 @@ export function createViewer(container: HTMLElement): Viewer {
             if (!cameraPlaced) { //чтоб не "скакала" камера
                 const size = Math.max(lengthX, lengthY, lengthZ);
                 camera.position.set(size * 2, size * 1.7, size * 2);
+                controls.saveState();
                 cameraPlaced = true;
             }
         },
@@ -437,6 +439,10 @@ export function createViewer(container: HTMLElement): Viewer {
                 uniforms.uMarkerColor.value[i].set(...MARKER_COLORS[marker.state]);
             });
             uniforms.uMarkerCount.value = shown.length;
+        },
+
+        resetView() {
+            controls.reset();
         },
 
         setCut(fraction) {

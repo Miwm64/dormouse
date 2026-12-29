@@ -190,6 +190,7 @@ function start() {
 
         onCutChange: (percent) => viewer!.setCut(percent / 100),
 
+        onResetView: () => viewer!.resetView(),
         onStep: () => advance(STEP_SEC),
         onReset: () => rebuild(),
         onSpeedChange: (value) => { speed = value; },
