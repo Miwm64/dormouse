@@ -44,6 +44,7 @@ export function createPanel(options: {
     onCutChange: (percent: number) => void;
     onReset: () => void;
     onStep: () => void;
+    onSpeedChange: (speed: number) => void;
     onPlay: () => void;
     onPause: () => void;
     onThemeChange: (theme: 'dark' | 'light') => void;
@@ -413,6 +414,18 @@ export function createPanel(options: {
     }
 
     const checkSection = document.createElement('section');
+    const speedLabel = document.createElement('label');
+    speedLabel.className = 'slider-label';
+    speedLabel.textContent = 'Модельное время за 1 с (до)';
+    const speed = document.createElement('select');
+    speed.className = 'control-button';
+    for (const [value, label] of [[0.1, '0,1 с'], [1, '1 с'], [5, '5 с'], [10, '10 с'],
+        [60, '1 мин'], [3600, '1 ч']] as const) {
+        speed.add(new Option(label, String(value)));
+    }
+    speed.value = '1';
+    speed.addEventListener('change', () => options.onSpeedChange(Number(speed.value)));
+    speedLabel.append(speed);
     const playButton = button('Пуск', options.onPlay);
     const pauseButton = button('Пауза', options.onPause);
     pauseButton.disabled = true;
@@ -474,7 +487,7 @@ export function createPanel(options: {
     });
     document.body.append(warningOverlay);
 
-    checkSection.append(stepControls, checkStatus);
+    checkSection.append(speedLabel, stepControls, checkStatus);
 
     // сборка
     element.append(pointsSection, ambientSection, physicsSection, shapeSection, cutSection, checkSection);

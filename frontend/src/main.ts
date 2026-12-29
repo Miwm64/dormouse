@@ -18,7 +18,7 @@ import {
 } from './data/data';
 import type { Shape } from './data/shapes';
 
-const STEP_MS = 100;  // как часто делаем шаг симуляции
+const STEP_MS = 100;  // интервал обновления при обычной скорости
 const STEP_SEC = 0.1; // на сколько секунд модели продвигаем за шаг
 
 // start() вызывается только после загрузки бека
@@ -46,13 +46,14 @@ function start() {
 
     function pauseSimulation() {
         if (simTimer !== null) {
-            window.clearInterval(simTimer);
+            window.clearTimeout(simTimer);
             simTimer = null;
         }
         panel.setRunning(false);
     }
 
     let time = 0;
+    let speed = 1;
 
     function advance(seconds: number) {
         try {
@@ -81,7 +82,18 @@ function start() {
         if (simTimer !== null) return;
         panel.setRunning(true);
         panel.setCheckStatus('');
-        simTimer = window.setInterval(() => advance(STEP_SEC), STEP_MS);
+        // WASM работает синхронно. Ограничиваем порцию расчёта и отдаём управление браузеру.
+        let limit = 0.5;
+        function tick() {
+            const start = performance.now();
+            const seconds = Math.min(limit, STEP_MS * speed / 1000);
+            advance(seconds);
+            if (simTimer === null) return;
+            const elapsed = Math.max(1, performance.now() - start);
+            limit = Math.min(5, Math.max(STEP_SEC, Math.round(seconds * 300 / elapsed) / 10));
+            simTimer = window.setTimeout(tick, Math.max(0, seconds * 1000 / speed - elapsed));
+        }
+        simTimer = window.setTimeout(tick, STEP_MS);
     }
 
     const layout = document.createElement('div');
@@ -180,6 +192,7 @@ function start() {
 
         onStep: () => advance(STEP_SEC),
         onReset: () => rebuild(),
+        onSpeedChange: (value) => { speed = value; },
         onPlay: playSimulation,
         onPause: pauseSimulation,
         onThemeChange: (theme) => viewer?.setTheme(theme),
