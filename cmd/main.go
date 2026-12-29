@@ -35,6 +35,7 @@ func createAPI() js.Value {
 	api.Set("getGridView", wrap(getGridView))
 	api.Set("getRenderSnapshot", wrap(getRenderSnapshot))
 	api.Set("getPoint", wrap(getPoint))
+	api.Set("getEducationReport", wrap(getEducationReport))
 
 	return api
 }
@@ -249,4 +250,18 @@ func getPoint(arg js.Value) (any, error) {
 		"temperature": temp,
 		"ok":          ok,
 	}, nil
+}
+
+func getEducationReport(arg js.Value) (any, error) {
+	if err := requireEngine(); err != nil {
+		return nil, err
+	}
+	if arg.IsNull() || arg.IsUndefined() {
+		return engine.GetEducationReport(nil)
+	}
+	position, err := fromJS[simulator.Point3D](arg)
+	if err != nil {
+		return nil, err
+	}
+	return engine.GetEducationReport(&position)
 }

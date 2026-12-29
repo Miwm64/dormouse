@@ -337,20 +337,25 @@ func radiationCoefficient(surface, ambient, emissivity float64) float64 {
 	return emissivity * stefanBoltzmann * (surface + ambient) * (surface*surface + ambient*ambient)
 }
 
+type faceTransfer struct {
+	convection, radiation float64
+	rayleigh, nusselt     float64
+}
+
 // Temperatures are kelvin, length is metres, and emissivity is in [0, 1].
-func faceHeatTransfer(environment EnvironmentID, face faceOrientation, surface, ambient, cellSize, emissivity float64) (float64, error) {
+func faceHeatTransfer(environment EnvironmentID, face faceOrientation, surface, ambient, cellSize, emissivity float64) (faceTransfer, error) {
 	if !(surface > 0 && ambient > 0 && cellSize > 0 && emissivity >= 0 && emissivity <= 1) ||
 		math.IsInf(surface, 0) || math.IsInf(ambient, 0) || math.IsInf(cellSize, 0) || face > downwardFace {
-		return 0, fmt.Errorf("invalid surface heat-transfer parameters")
+		return faceTransfer{}, fmt.Errorf("invalid surface heat-transfer parameters")
 	}
 
 	radiation := radiationCoefficient(surface, ambient, emissivity)
 	switch environment {
 	case EnvironmentVacuum:
-		return radiation, nil
+		return faceTransfer{radiation: radiation}, nil
 	case EnvironmentAir:
 	default:
-		return 0, fmt.Errorf("unknown environment: %q", environment)
+		return faceTransfer{}, fmt.Errorf("unknown environment: %q", environment)
 	}
 
 	film := (surface + ambient) / 2
@@ -360,7 +365,7 @@ func faceHeatTransfer(environment EnvironmentID, face faceOrientation, surface, 
 	}
 	conductivity, ok := interpolateCurve(table.conductivity, start, spacing, film)
 	if !ok {
-		return 0, fmt.Errorf("film temperature %g K outside dry-air table", film)
+		return faceTransfer{}, fmt.Errorf("film temperature %g K outside dry-air table", film)
 	}
 
 	viscosity, _ := interpolateCurve(table.viscosity, start, spacing, film)
@@ -369,7 +374,7 @@ func faceHeatTransfer(environment EnvironmentID, face faceOrientation, surface, 
 	airDiffusivity := viscosity / prandtl
 	rayleigh := gravity * math.Abs(surface-ambient) * cellSize * cellSize * cellSize / (film * viscosity * airDiffusivity)
 	nusselt := nusseltNumber(face, rayleigh, prandtl, surface > ambient)
-	return radiation + nusselt*conductivity/cellSize, nil
+	return faceTransfer{radiation: radiation, convection: nusselt * conductivity / cellSize, rayleigh: rayleigh, nusselt: nusselt}, nil
 }
 
 func cellTemperatureRate(current, ambient, neighborDifferenceSum, surfaceWeight, diffusivity, cellSize float64) float64 {

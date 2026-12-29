@@ -24,6 +24,8 @@ func (e *Engine) SimulateNext(duration float64) (*FailureEvent, error) {
 	run := *e
 	run.temperatures = slices.Clone(e.temperatures)
 	run.heatPoints = maps.Clone(e.heatPoints)
+	run.intervalStart = e.time
+	run.changes = make([]TemperatureChange, len(e.temperatures))
 	if err := run.advanceUntil(end); err != nil {
 		return nil, err
 	}
@@ -41,7 +43,7 @@ func (e *Engine) advanceUntil(end float64) error {
 		return err
 	}
 
-	rates := make([]float64, len(e.temperatures))
+	rates := make([]cellRates, len(e.temperatures))
 	fixed := make([]bool, len(rates))
 	for e.time < end {
 		step := min(limit, end-e.time)
@@ -62,7 +64,11 @@ func (e *Engine) advanceUntil(end float64) error {
 		}
 
 		for i, rate := range rates {
-			e.temperatures[i] += step * rate
+			change := &e.changes[i]
+			change.Conduction += step * rate.conduction
+			change.Convection += step * rate.convection
+			change.Radiation += step * rate.radiation
+			e.temperatures[i] += step * (rate.conduction + rate.convection + rate.radiation)
 		}
 		e.time += step
 		e.ageSources(step)
@@ -76,10 +82,10 @@ func (e *Engine) advanceUntil(end float64) error {
 }
 
 // Compute every rate from the same field before updating any temperature.
-func (e *Engine) computeRates(rates []float64, fixed []bool, step float64) (float64, error) {
+func (e *Engine) computeRates(rates []cellRates, fixed []bool, step float64) (float64, error) {
 	for i, t := range e.temperatures {
 		if e.solidMask[i] == 0 || fixed[i] {
-			rates[i] = 0
+			rates[i] = cellRates{}
 			continue
 		}
 
@@ -123,6 +129,7 @@ func (e *Engine) applySources(fixed []bool) error {
 			continue
 		}
 		if target := e.heatTargetAt(e.cellCenter(i)); target > 0 {
+			e.changes[i].Source += target - e.temperatures[i]
 			e.temperatures[i] = target
 			fixed[i] = true
 		}
@@ -163,33 +170,58 @@ var cellFaces = [...]struct {
 	{0, 1, 0, upwardFace}, {0, 0, -1, verticalFace}, {0, 0, 1, verticalFace},
 }
 
-func (e *Engine) cellRate(i int, t float64) (rate, stableStep float64, err error) {
+type cellExchange struct {
+	neighbors    int
+	neighborSum  float64
+	faceTransfer // sums over exposed faces, except for the common Rayleigh number
+}
+
+func (e *Engine) exchangeAt(i int, t float64) (cellExchange, error) {
 	g := e.grid
 	x, y, z := i%g.LengthX, i/g.LengthX%g.LengthY, i/(g.LengthX*g.LengthY)
-	var neighborSum, hSum float64
-	var neighbors int
+	var ex cellExchange
 	for _, face := range cellFaces {
 		nx, ny, nz := x+face.dx, y+face.dy, z+face.dz
 		if nx >= 0 && nx < g.LengthX && ny >= 0 && ny < g.LengthY && nz >= 0 && nz < g.LengthZ {
 			j := nx + g.LengthX*(ny+g.LengthY*nz)
 			if e.solidMask[j] != 0 {
-				neighbors++
-				neighborSum += e.temperatures[j] - t
+				ex.neighbors++
+				ex.neighborSum += e.temperatures[j] - t
 				continue
 			}
 		}
 		h, err := faceHeatTransfer(e.physics.EnvironmentID, face.orientation, t, e.physics.AmbientTemp, g.CellSize, defaultEmissivity(e.physics.MaterialID))
 		if err != nil {
-			return 0, 0, err
+			return cellExchange{}, err
 		}
-		hSum += h
+		ex.convection += h.convection
+		ex.radiation += h.radiation
+		ex.nusselt += h.nusselt
+		ex.rayleigh = h.rayleigh // Same film temperature and length on all faces.
 	}
 
+	return ex, nil
+}
+
+type cellRates struct{ conduction, convection, radiation float64 }
+
+func (e *Engine) cellRate(i int, t float64) (cellRates, float64, error) {
+	ex, err := e.exchangeAt(i, t)
+	if err != nil {
+		return cellRates{}, 0, err
+	}
 	a, _ := diffusivityAt(e.physics.MaterialID, t)
 	k, _ := conductivityAt(e.physics.MaterialID, t)
-	surfaceWeight := hSum * g.CellSize / k
-	weightPerSecond := a / (g.CellSize * g.CellSize) * (float64(neighbors) + surfaceWeight)
-	return cellTemperatureRate(t, e.physics.AmbientTemp, neighborSum, surfaceWeight, a, g.CellSize), 1 / weightPerSecond, nil
+	l := e.grid.CellSize
+	conv, rad := ex.convection*l/k, ex.radiation*l/k
+	weightPerSecond := a / (l * l) * (float64(ex.neighbors) + conv + rad)
+	ambient := e.physics.AmbientTemp
+	rates := cellRates{
+		conduction: cellTemperatureRate(t, ambient, ex.neighborSum, 0, a, l),
+		convection: cellTemperatureRate(t, ambient, 0, conv, a, l),
+		radiation:  cellTemperatureRate(t, ambient, 0, rad, a, l),
+	}
+	return rates, 1 / weightPerSecond, nil
 }
 
 func defaultEmissivity(id MaterialID) float64 {

@@ -13,8 +13,10 @@ type Engine struct {
 	physics      PhysicsParams
 	temperatures []float64
 
-	time    float64 // seconds
-	failure *FailureEvent
+	time          float64
+	intervalStart float64
+	changes       []TemperatureChange // kelvin per cell over the last interval
+	failure       *FailureEvent
 
 	heatPoints      map[int]activeHeatPoint
 	nextHeatPointID int
@@ -99,6 +101,8 @@ func (e *Engine) SetPhysicsParams(params PhysicsParams) error {
 	e.physics = params
 	e.temperatures = temperatures
 	e.time = 0
+	e.intervalStart = 0
+	e.changes = nil
 	e.failure = nil
 	e.state = Ready
 	return nil
@@ -197,6 +201,8 @@ func (e *Engine) Reset() error {
 	}
 
 	e.time = 0
+	e.intervalStart = 0
+	e.changes = nil
 	e.failure = nil
 	e.heatPoints = make(map[int]activeHeatPoint)
 	e.nextHeatPointID = 0
@@ -280,24 +286,26 @@ func (p Point3D) finite() bool {
 }
 
 func (e *Engine) GetPoint(position Point3D) (float64, bool) {
+	temp, i := e.samplePoint(position)
+	return temp, i >= 0
+}
+
+// Return the interpolated reading and its strongest contributing solid cell.
+func (e *Engine) samplePoint(position Point3D) (float64, int) {
 	if len(e.temperatures) != len(e.solidMask) || len(e.temperatures) == 0 {
-		return 0, false
+		return 0, -1
 	}
 
 	if !position.finite() {
-		return 0, false
+		return 0, -1
 	}
 
 	if position.X < 0 || position.X > float64(e.grid.LengthX)*e.grid.CellSize ||
 		position.Y < 0 || position.Y > float64(e.grid.LengthY)*e.grid.CellSize ||
 		position.Z < 0 || position.Z > float64(e.grid.LengthZ)*e.grid.CellSize {
-		return 0, false
+		return 0, -1
 	}
 
-	return e.interpolateTemperature(position)
-}
-
-func (e *Engine) interpolateTemperature(position Point3D) (float64, bool) {
 	type sample struct {
 		index  int
 		weight float64
@@ -316,7 +324,8 @@ func (e *Engine) interpolateTemperature(position Point3D) (float64, bool) {
 	xs := axis(position.X, g.LengthX)
 	ys := axis(position.Y, g.LengthY)
 	zs := axis(position.Z, g.LengthZ)
-	var sum, weight float64
+	var sum, weight, largest float64
+	selected := -1
 	for _, z := range zs {
 		for _, y := range ys {
 			for _, x := range xs {
@@ -325,15 +334,18 @@ func (e *Engine) interpolateTemperature(position Point3D) (float64, bool) {
 					continue
 				}
 				w := x.weight * y.weight * z.weight
+				if w > largest {
+					selected, largest = i, w
+				}
 				sum += w * e.temperatures[i]
 				weight += w
 			}
 		}
 	}
 	if weight == 0 {
-		return 0, false
+		return 0, -1
 	}
-	return sum / weight, true
+	return sum / weight, selected
 }
 
 func isValidMaterial(id MaterialID) bool {
