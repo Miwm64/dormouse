@@ -687,14 +687,15 @@ export function createPanel(options: {
     toggleButton.classList.add('panel-toggle');
     toggleButton.title = 'Показать / скрыть панель';
     toggleButton.setAttribute('aria-expanded', 'true');
-    for (let i = 0; i < 3; i++) toggleButton.append(document.createElement('span'));
+    toggleButton.textContent = '☰';
+    toggleButton.setAttribute('aria-label', toggleButton.title);
 
     function collapsePanel(collapsed: boolean) {
         element.classList.toggle('collapsed', collapsed);
-        element.inert = collapsed;
+        content.inert = collapsed;
         toggleButton.setAttribute('aria-expanded', String(!collapsed));
     }
-    toggleButton.addEventListener('click', () => collapsePanel(!element.inert));
+    toggleButton.addEventListener('click', () => collapsePanel(!content.inert));
 
     let resizeStartX = 0;
     let resizeStartWidth = 0;
@@ -710,19 +711,12 @@ export function createPanel(options: {
     resizeHandle.addEventListener('pointermove', (event) => {
         if (!resizeHandle.hasPointerCapture(event.pointerId)) return;
         const width = resizeStartWidth + resizeStartX - event.clientX;
-        element.classList.toggle('closing', width < Math.min(150, window.innerWidth * 0.3));
-        element.style.setProperty('--panel-width', `${Math.max(0, width)}px`);
+        collapsePanel(width <= 90);
+        if (width > 90) element.style.setProperty('--panel-width', `${width}px`);
     });
 
-    resizeHandle.addEventListener('pointerup', () => {
-        if (element.classList.contains('closing')) {
-            element.classList.remove('resizing');
-            element.style.setProperty('--panel-width', `${resizeStartWidth}px`);
-            collapsePanel(true);
-        }
-    });
     resizeHandle.addEventListener('lostpointercapture', () => {
-        element.classList.remove('resizing', 'closing');
+        element.classList.remove('resizing');
     });
 
     let time = 0;
