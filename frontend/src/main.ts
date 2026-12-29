@@ -257,7 +257,11 @@ function start() {
 
     const footer = document.createElement('footer');
     footer.classList.add('app-footer');
-    footer.textContent = 'Developed by Miwm64 && kessi.kissa';
+    const credit = document.createElement('span');
+    credit.textContent = 'Developed by';
+    const separator = document.createElement('em');
+    separator.textContent = '&';
+    footer.append(credit, 'Miwm64', separator, 'kessi.kissa');
 
     layout.append(panel.topbar, workspace, footer);
     document.body.appendChild(layout);

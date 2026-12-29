@@ -108,6 +108,12 @@ canvas {
 }
 
 .brand {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
   font-size: 24px;
   font-weight: 800;
   white-space: nowrap;
@@ -162,15 +168,30 @@ canvas {
 }
 
 .app-footer {
-  flex: 0 0 auto;
-  padding: 9px 20px;
-  color: var(--muted);
-  background: var(--page-bg);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 7px;
+  padding: 8px 20px;
   border-top: 1px solid var(--panel-border);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.app-footer span {
+  margin-right: 4px;
+  color: var(--muted);
   font-size: 12px;
-  font-weight: 650;
-  text-align: right;
-  letter-spacing: .05em;
+  font-weight: 400;
+}
+
+.app-footer em {
+  color: var(--range-accent);
+  font: italic 18px/1 Georgia, serif;
+}
+
+@media (max-width: 520px) {
+  .app-footer { justify-content: center; padding-inline: 8px; }
 }
 
 .viewport {
@@ -713,23 +734,6 @@ canvas {
   cursor: pointer;
 }
 
-.brand {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.brand-logo {
-  display: flex;
-  padding: 3px;
-  background: #fff;
-  border: 0;
-  border-radius: 8px;
-  cursor: pointer;
-}
-
-.brand-logo img { width: 42px; }
-
 .brand-message {
   position: absolute;
   z-index: 5;
@@ -747,7 +751,6 @@ canvas {
 
 @media (max-width: 520px) {
   .brand { font-size: 20px; }
-  .brand-logo img { width: 32px; }
   .topbar { padding: 8px 12px; gap: 6px 10px; }
   .app-title { font-size: 15px; padding-left: 10px; }
 }

@@ -62,21 +62,16 @@ export function createPanel(options: {
     const topbar = document.createElement('header');
     topbar.classList.add('topbar');
 
-    const brand = document.createElement('div');
-    brand.classList.add('brand');
-    const logo = document.createElement('button');
-    logo.className = 'brand-logo';
-    const mouse = document.createElement('img');
-    mouse.src = '/favicon.svg';
-    mouse.alt = 'Соня';
-    logo.append(mouse);
+    const brand = document.createElement('button');
+    brand.className = 'brand';
+    brand.textContent = 'Dormouse';
     const message = document.createElement('span');
     message.className = 'brand-message';
     message.hidden = true;
     message.textContent = 'Тише! Я в режиме энергосбережения… zZz';
     let clicks = 0;
     let timer: number | undefined;
-    logo.addEventListener('click', () => {
+    brand.addEventListener('click', () => {
         window.clearTimeout(timer);
         if (++clicks === 5) message.hidden = false;
         timer = window.setTimeout(() => {
@@ -84,7 +79,7 @@ export function createPanel(options: {
             message.hidden = true;
         }, message.hidden ? 1200 : 4000);
     });
-    brand.append(logo, 'Dormouse', message);
+    brand.append(message);
 
     const appTitle = document.createElement('div');
     appTitle.classList.add('app-title');
