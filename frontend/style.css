@@ -586,3 +586,30 @@ canvas {
   display: block;
   margin-top: 4px;
 }
+
+.temperature-pin {
+  position: absolute;
+  transform: translate(-50%, calc(-100% - 9px));
+  background: var(--panel-bg);
+  color: var(--text);
+  border: 1px solid var(--panel-border);
+  border-radius: 6px;
+  padding: 6px 9px;
+  font: 12px/1.5 system-ui, sans-serif;
+  white-space: pre;
+  cursor: pointer;
+}
+
+.temperature-pin::after {
+  pointer-events: none;
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -14px;
+  transform: translateX(-50%);
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: white;
+  border: 1px solid black;
+}

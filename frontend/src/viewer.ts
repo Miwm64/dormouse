@@ -3,7 +3,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { makePaletteTexture } from './ui/palette';
 import { makeGeometry, isInside, type Shape } from './data/shapes';
 import type { GridData, Point3D } from './data/data';
-import { getTemperatureAt } from './data/data';
+import { getTemperatureAt, sceneCoordinates } from './data/data';
 import { MAX_MARKERS, figureVertex, figureFragment, capVertex, capFragment } from './shaders';
 
 export type Marker = {
@@ -222,7 +222,7 @@ export function createViewer(container: HTMLElement): Viewer {
     let hoverActive = false;
 
     // Общий raycast для клика и hover
-    function hitAt(clientX: number, clientY: number): THREE.Intersection | undefined {
+    function hitAt(clientX: number, clientY: number): Point3D | undefined {
         const rect = renderer.domElement.getBoundingClientRect();
         pointer.set(
             ((clientX - rect.left) / rect.width) * 2 - 1,
@@ -231,32 +231,59 @@ export function createViewer(container: HTMLElement): Viewer {
         raycaster.setFromCamera(pointer, camera);
 
         const cutY = cutFraction * gridSize.y;
-        return raycaster
+        const hit = raycaster
             .intersectObjects(cap.visible ? [figure, cap] : [figure])
             .find((h) =>
                 h.object === cap
                     ? isInsideFigure(h.point.x, cutY, h.point.z)
                     : h.point.y <= cutY + 1e-6,
             );
+        if (!hit) return;
+        // На внешней грани округление при пересечении луча может вывести точку за сетку.
+        return {
+            x: THREE.MathUtils.clamp(hit.point.x, 0, gridSize.x),
+            y: hit.object === cap ? cutY : THREE.MathUtils.clamp(hit.point.y, 0, gridSize.y),
+            z: THREE.MathUtils.clamp(hit.point.z, 0, gridSize.z),
+        };
+    }
+
+    let probe: Point3D | null = null;
+    const pin = document.createElement('button');
+    pin.className = 'temperature-pin';
+    pin.title = 'Снять измерение';
+    pin.hidden = true;
+    pin.addEventListener('click', () => selectProbe(null));
+    container.append(pin);
+
+    function refreshProbe() {
+        if (!probe) return;
+        const temperature = getTemperatureAt(probe);
+        pin.textContent = temperature === null ? 'Нет данных' :
+            `${temperature.toFixed(1)} °C  ×\n${sceneCoordinates(probe)}`;
+    }
+
+    function selectProbe(point: Point3D | null) {
+        probe = point;
+        pin.hidden = !point;
+        refreshProbe();
+    }
+
+    const projected = new THREE.Vector3();
+    function placeProbe() {
+        if (!probe) return;
+        projected.copy(probe).project(camera);
+        pin.hidden = !!pickCallback || probe.y > cutFraction * gridSize.y + 1e-6 ||
+            Math.max(Math.abs(projected.x), Math.abs(projected.y), Math.abs(projected.z)) > 1;
+        pin.style.left = `${(1 + projected.x) * 50}%`;
+        pin.style.top = `${(1 - projected.y) * 50}%`;
     }
 
     function refreshHoverTemp() {
-        if (pickCallback || !hoverActive) {
+        const point = hoverActive && !pickCallback ? hitAt(hoverClientX, hoverClientY) : undefined;
+        if (!point) {
             tooltip.style.display = 'none';
             return;
         }
-
-        const hit = hitAt(hoverClientX, hoverClientY);
-        if (!hit) {
-            tooltip.style.display = 'none';
-            hoverActive = false;
-            return;
-        }
-
-        const cutY = cutFraction * gridSize.y;
-        const point: Point3D = hit.object === cap
-            ? { x: hit.point.x, y: cutY, z: hit.point.z }
-            : { x: hit.point.x, y: hit.point.y, z: hit.point.z };
 
         const temp = getTemperatureAt(point);
         if (temp == null) {
@@ -276,32 +303,25 @@ export function createViewer(container: HTMLElement): Viewer {
     });
 
     renderer.domElement.addEventListener('pointerup', (event) => {
-        if (!pickCallback || event.button !== 0) return;
+        if (event.button !== 0) return;
         // если мышь заметно сдвинули, это было вращение камеры, а не клик
         if (Math.hypot(event.clientX - downX, event.clientY - downY) > 5) return;
 
-        const hit = hitAt(event.clientX, event.clientY);
-        if (!hit) return; // кликнули мимо фигуры: ждём дальше
-
+        const point = hitAt(event.clientX, event.clientY);
+        if (!pickCallback) {
+            selectProbe(point ?? null);
+            return;
+        }
+        if (!point) return;
         const callback = pickCallback;
         stopPicking();
-        // фигура стоит так, что её «коробка» это 0..lengthX и т.д.,
-        // поэтому мировые координаты совпадают с номерами ячеек
-        callback({ x: hit.point.x, y: hit.point.y, z: hit.point.z });
+        callback(point);
     });
 
     renderer.domElement.addEventListener('pointermove', (event) => {
-        if (pickCallback) {
-            hoverActive = false;
-            tooltip.style.display = 'none';
-            return;
-        }
-
         hoverClientX = event.clientX;
         hoverClientY = event.clientY;
-
-        const hit = hitAt(event.clientX, event.clientY);
-        hoverActive = !!hit;
+        hoverActive = !pickCallback;
         lastHoverMs = performance.now();
         refreshHoverTemp();
     });
@@ -353,6 +373,7 @@ export function createViewer(container: HTMLElement): Viewer {
     function animate() {
         requestAnimationFrame(animate);
         controls.update();
+        placeProbe();
 
         // температура обновляется и без движения мыши (шаги симуляции)
         if (hoverActive && !pickCallback) {
@@ -369,6 +390,7 @@ export function createViewer(container: HTMLElement): Viewer {
 
     return {
         showShape(shape, { lengthX, lengthY, lengthZ, bytes }) {
+            selectProbe(null);
             texture?.dispose();
 
             textureBytes = bytes.slice();
@@ -426,6 +448,7 @@ export function createViewer(container: HTMLElement): Viewer {
             if (bytes.length !== textureBytes.length) {
                 throw new Error('updateTemperatures: размер данных не совпадает с размером сетки');
             }
+            refreshProbe();
             textureBytes.set(bytes);
             texture.needsUpdate = true;
         },
@@ -453,6 +476,7 @@ export function createViewer(container: HTMLElement): Viewer {
 
         startPicking(onPick) {
             pickCallback = onPick;
+            pin.hidden = true;
             hoverActive = false;
             tooltip.style.display = 'none';
             renderer.domElement.style.cursor = 'crosshair';
