@@ -76,3 +76,30 @@ func TestTemperatureBounds(t *testing.T) {
 		t.Fatal("accepted heat point below -100 C")
 	}
 }
+
+// A hot environment can drive a solid past its limit after a successful step.
+func TestDelayedDestruction(t *testing.T) {
+	e := NewEngine()
+	shape := ShapeData{Grid: GridSpec{1, 1, 1, .01}, SolidMask: []uint8{1}}
+	if err := e.Init(shape); err != nil {
+		t.Fatal(err)
+	}
+	params := PhysicsParams{
+		MaterialID: MaterialWood, EnvironmentID: EnvironmentAir,
+		InitialTemp: 293.15, AmbientTemp: 1073.15,
+	}
+	if err := e.SetPhysicsParams(params); err != nil {
+		t.Fatal(err)
+	}
+	if event, err := e.SimulateNext(.1); err != nil || event != nil {
+		t.Fatalf("unexpected failure at start: %v, %v", event, err)
+	}
+	event, err := e.SimulateNext(200)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if event == nil || event.Kind != FailureDestroy || event.Time <= .1 || event.Time != e.GetTime() ||
+		event.Temperature < failureTemp[MaterialWood] || e.GetState() != MaterialFailed {
+		t.Fatalf("invalid destruction event: %+v", event)
+	}
+}
