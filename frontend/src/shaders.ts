@@ -59,12 +59,13 @@ precision highp sampler3D;
 uniform sampler3D uData;
 uniform sampler2D uPalette;
 uniform float uCut;
+uniform vec3 uAxis;
 varying vec3 vCoord;
 ${markersGlsl}
 ${lightingGlsl}
 
 void main() {
-    if (uCut < 1.0 && vCoord.y > uCut) discard; // эта часть фигуры срезана
+    if (uCut < 1.0 && dot(vCoord, uAxis) > uCut) discard;
 
     float t = texture(uData, vCoord).r; // температура 0..1 на шкале T_MIN..T_MAX
     vec3 color = texture(uPalette, vec2((t * 255.0 + 0.5) / 256.0, 0.5)).rgb;
@@ -75,13 +76,13 @@ void main() {
 // Плоскость среза
 export const capVertex = /* glsl */ `
 uniform vec3 uSize;
-uniform float uCut;
 varying vec3 vCoord;
+varying vec2 vMaskUV;
 varying vec3 vWorld;
 void main() {
-    // x и z берём с плоскости, а высота в текстуре всегда равна срезу
-    vCoord = vec3(position.x / uSize.x + 0.5, uCut, position.z / uSize.z + 0.5);
     vWorld = (modelMatrix * vec4(position, 1.0)).xyz;
+    vCoord = vWorld / uSize;
+    vMaskUV = uv;
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
 }
 `;
@@ -90,13 +91,14 @@ export const capFragment = /* glsl */ `
 precision highp sampler3D;
 uniform sampler3D uData;
 uniform sampler2D uCapMask;
+varying vec2 vMaskUV;
 uniform sampler2D uPalette;
 varying vec3 vCoord;
 ${markersGlsl}
 ${lightingGlsl}
 
 void main() {
-    if (texture(uCapMask, vCoord.xz).r < 0.02) discard; // в этом месте среза тела нет
+    if (texture(uCapMask, vMaskUV).r < 0.02) discard; // в этом месте среза тела нет
 
     float t = texture(uData, vCoord).r;
     vec3 color = texture(uPalette, vec2((t * 255.0 + 0.5) / 256.0, 0.5)).rgb;

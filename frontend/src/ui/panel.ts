@@ -42,7 +42,7 @@ export function createPanel(options: {
     onPickStart: () => void;
     onPickCancel: () => void;
     onDraftChange: (draft: HeatPointDraft | null) => void;
-    onCutChange: (percent: number) => void;
+    onCutChange: (percent: number, axis: keyof Point3D) => void;
     onResetView: () => void;
     onReset: () => void;
     onStep: () => void;
@@ -411,7 +411,7 @@ export function createPanel(options: {
     });
     shapeSection.append(shapeTitle, shapeList, sizeLabel, gridLabel);
 
-    //сечение по y
+    // Сечение
     const cutSection = document.createElement('section');
 
     const cutTitle = document.createElement('h3');
@@ -424,6 +424,11 @@ export function createPanel(options: {
     const cutBox = document.createElement('div');
     cutBox.classList.add('slider');
 
+    const cutAxis = document.createElement('select');
+    cutAxis.className = 'control-button';
+    cutAxis.setAttribute('aria-label', 'Ось среза');
+    for (const axis of ['x', 'y', 'z']) cutAxis.add(new Option('Ось ' + axis.toUpperCase(), axis));
+    cutAxis.value = 'y';
     const cutLabel = document.createElement('div');
     cutLabel.classList.add('slider-label');
     const cutInput = document.createElement('input');
@@ -433,18 +438,19 @@ export function createPanel(options: {
     cutInput.value = '50';
     cutInput.setAttribute('aria-label', 'Высота среза');
     function updateCut() {
-        cutInput.disabled = !cutToggle.checked;
-        const height = cutInput.valueAsNumber * GRID.lengthY * GRID.cellSize;
+        cutAxis.disabled = cutInput.disabled = !cutToggle.checked;
+        const length = cutInput.valueAsNumber * GRID.lengthX * GRID.cellSize;
         cutLabel.textContent = cutToggle.checked
-            ? `Высота: ${cutInput.value} % (${height.toFixed(1)} см)` : 'Срез выключен';
+            ? `${cutAxis.value.toUpperCase()}: ${cutInput.value} % (${Number(length.toFixed(3))} см)` : 'Срез выключен';
     }
     function applyCut() {
         updateCut();
-        options.onCutChange(cutToggle.checked ? cutInput.valueAsNumber : 100);
+        options.onCutChange(cutToggle.checked ? cutInput.valueAsNumber : 100, cutAxis.value as keyof Point3D);
     }
     updateCut();
     cutInput.addEventListener('input', applyCut);
     cutToggle.addEventListener('change', applyCut);
+    cutAxis.addEventListener('change', applyCut);
 
     function button(label: string, action: () => void) {
         const element = document.createElement('button');
@@ -454,7 +460,7 @@ export function createPanel(options: {
         return element;
     }
 
-    cutBox.append(cutLabel, cutInput);
+    cutBox.append(cutAxis, cutLabel, cutInput);
     cutSection.append(cutTitle, cutBox, button('Сбросить вид', options.onResetView));
 
     const checkSection = document.createElement('section');

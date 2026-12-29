@@ -206,7 +206,7 @@ function start() {
             refreshMarkers();
         },
 
-        onCutChange: (percent) => viewer!.setCut(percent / 100),
+        onCutChange: (percent, axis) => viewer!.setCut(percent / 100, axis),
 
         onResetView: () => viewer!.resetView(),
         onStep: () => advance(STEP_SEC),

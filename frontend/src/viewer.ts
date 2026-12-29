@@ -21,7 +21,7 @@ export type Viewer = {
     setMarkers(markers: Marker[]): void;
 
     //срез
-    setCut(fraction: number): void;
+    setCut(fraction: number, axis: keyof Point3D): void;
     resetView(): void;
 
     /** Ждать клика по фигуре или по срезу. После первого клика вызовет onPick и сам выключится. */
@@ -124,7 +124,8 @@ export function createViewer(container: HTMLElement, onProbeChange: (point: Poin
         uCapMask: { value: capMask },
         uPalette: { value: makePaletteTexture() },
         uSize: { value: new THREE.Vector3(1, 1, 1) },
-        uCut: { value: 1 }, //по y
+        uCut: { value: 1 },
+        uAxis: { value: new THREE.Vector3(0, 1, 0) },
         uMarkerPos: { value: Array.from({ length: MAX_MARKERS }, () => new THREE.Vector4()) },
         uMarkerColor: { value: Array.from({ length: MAX_MARKERS }, () => new THREE.Vector4()) },
         uMarkerCount: { value: 0 },
@@ -144,7 +145,7 @@ export function createViewer(container: HTMLElement, onProbeChange: (point: Poin
     const figure = new THREE.Mesh(new THREE.BufferGeometry(), material);
     scene.add(figure);
 
-    // Линии рёбер. Плоскость обрезает всё, что выше среза (оставляем y <= constant).
+    // Линии рёбер. Плоскость отсекает рёбра за срезом.
     const cutPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 1);
     const edgeMaterial = new THREE.LineBasicMaterial({
         color: 0xffffff,
@@ -163,7 +164,7 @@ export function createViewer(container: HTMLElement, onProbeChange: (point: Poin
         fragmentShader: capFragment,
     });
 
-    const cap = new THREE.Mesh(new THREE.BufferGeometry(), capMaterial);
+    const cap = new THREE.Mesh(new THREE.PlaneGeometry(), capMaterial);
     cap.visible = false; // пока нет среза - плоскость не нужна
     scene.add(cap);
 
@@ -171,27 +172,39 @@ export function createViewer(container: HTMLElement, onProbeChange: (point: Poin
     let cutFraction = 1;
     let gridSize = { x: 1, y: 1, z: 1 }; // размеры сетки в ячейках
 
-    // Попадает ли точка (x, y, z) в фигуру (координаты в ячейках)
-    function isInsideFigure(x: number, y: number, z: number) {
-        return isInside(currentShape, x / gridSize.x, y / gridSize.y, z / gridSize.z);
-    }
+    let cutAxis: keyof Point3D = 'y';
+    const capPoint = new THREE.Vector3();
 
-    // Пересчитывает форму среза для текущей высоты
-    function updateCapMask() {
-        for (let j = 0; j < CAP_SIZE; j++) {
-            for (let i = 0; i < CAP_SIZE; i++) {
-                const inside = isInside(currentShape, (i + 0.5) / CAP_SIZE, cutFraction, (j + 0.5) / CAP_SIZE);
-                capBytes[i + CAP_SIZE * j] = inside ? 255 : 0;
-            }
-        }
-        capMask.needsUpdate = true;
+    // Одинаковое соответствие UV координатам тела для вершин и маски среза.
+    function onCap(u: number, v: number) {
+        if (cutAxis === 'x') return capPoint.set(cutFraction, u, v);
+        if (cutAxis === 'y') return capPoint.set(u, cutFraction, v);
+        return capPoint.set(u, v, cutFraction);
     }
 
     function placeCap() {
         cap.visible = cutFraction < 1;
-        cap.position.set(gridSize.x / 2, cutFraction * gridSize.y, gridSize.z / 2);
-        cutPlane.constant = cutFraction * gridSize.y;
-        if (cap.visible) updateCapMask();
+        const axis = uniforms.uAxis.value;
+        axis.set(0, 0, 0);
+        axis[cutAxis] = 1;
+        cutPlane.normal.copy(axis).negate();
+        cutPlane.constant = cutFraction * gridSize[cutAxis];
+        if (!cap.visible) return;
+
+        const { position, uv } = cap.geometry.attributes;
+        for (let i = 0; i < position.count; i++) {
+            const p = onCap(uv.getX(i), uv.getY(i)).multiply(uniforms.uSize.value);
+            position.setXYZ(i, p.x, p.y, p.z);
+        }
+        position.needsUpdate = true;
+        cap.geometry.computeBoundingSphere();
+        for (let j = 0; j < CAP_SIZE; j++) {
+            for (let i = 0; i < CAP_SIZE; i++) {
+                const p = onCap((i + 0.5) / CAP_SIZE, (j + 0.5) / CAP_SIZE);
+                capBytes[i + CAP_SIZE * j] = isInside(currentShape, p.x, p.y, p.z) ? 255 : 0;
+            }
+        }
+        capMask.needsUpdate = true;
     }
 
     const raycaster = new THREE.Raycaster();
@@ -230,19 +243,20 @@ export function createViewer(container: HTMLElement, onProbeChange: (point: Poin
         );
         raycaster.setFromCamera(pointer, camera);
 
-        const cutY = cutFraction * gridSize.y;
         const hit = raycaster
             .intersectObjects(cap.visible ? [figure, cap] : [figure])
-            .find((h) =>
-                h.object === cap
-                    ? isInsideFigure(h.point.x, cutY, h.point.z)
-                    : h.point.y <= cutY + 1e-6,
-            );
+            .find(({ object, point, uv }) => {
+                if (object !== cap) return point[cutAxis] <= cutPlane.constant + 1e-6;
+                if (!uv) return false;
+                const p = onCap(uv.x, uv.y);
+                return isInside(currentShape, p.x, p.y, p.z);
+            });
         if (!hit) return;
+        if (hit.object === cap) hit.point[cutAxis] = cutPlane.constant;
         // На внешней грани округление при пересечении луча может вывести точку за сетку.
         return {
             x: THREE.MathUtils.clamp(hit.point.x, 0, gridSize.x),
-            y: hit.object === cap ? cutY : THREE.MathUtils.clamp(hit.point.y, 0, gridSize.y),
+            y: THREE.MathUtils.clamp(hit.point.y, 0, gridSize.y),
             z: THREE.MathUtils.clamp(hit.point.z, 0, gridSize.z),
         };
     }
@@ -274,7 +288,7 @@ export function createViewer(container: HTMLElement, onProbeChange: (point: Poin
     function placeProbe() {
         if (!probe) return;
         projected.copy(probe).project(camera);
-        pin.hidden = !!pickCallback || probe.y > cutFraction * gridSize.y + 1e-6 ||
+        pin.hidden = !!pickCallback || probe[cutAxis] > cutPlane.constant + 1e-6 ||
             Math.max(Math.abs(projected.x), Math.abs(projected.y), Math.abs(projected.z)) > 1;
         pin.style.left = `${(1 + projected.x) * 50}%`;
         pin.style.top = `${(1 - projected.y) * 50}%`;
@@ -420,8 +434,6 @@ export function createViewer(container: HTMLElement, onProbeChange: (point: Poin
             gridHelper.visible = true;
             setTheme(currentTheme);
 
-            cap.geometry.dispose();
-            cap.geometry = new THREE.PlaneGeometry(lengthX, lengthZ).rotateX(-Math.PI / 2); // горизонтальная
             placeCap();
 
             figure.geometry.dispose();
@@ -433,7 +445,6 @@ export function createViewer(container: HTMLElement, onProbeChange: (point: Poin
             edges.geometry.dispose();
             edges.geometry = new THREE.EdgesGeometry(figure.geometry, 30);
             edges.position.copy(figure.position);
-            cutPlane.constant = cutFraction * lengthY;
 
             if (!cameraPlaced) { //чтоб не "скакала" камера
                 const size = Math.max(lengthX, lengthY, lengthZ);
@@ -470,7 +481,8 @@ export function createViewer(container: HTMLElement, onProbeChange: (point: Poin
             controls.reset();
         },
 
-        setCut(fraction) {
+        setCut(fraction, axis) {
+            cutAxis = axis;
             cutFraction = Math.min(Math.max(fraction, 0), 1);
             uniforms.uCut.value = cutFraction;
             placeCap();
