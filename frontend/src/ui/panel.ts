@@ -618,6 +618,19 @@ export function createPanel(options: {
     // Прокручивается только содержимое. Разделитель всегда доступен по всей высоте.
     element.append(resizeHandle, content);
 
+    const toggleButton = document.createElement('button');
+    toggleButton.classList.add('panel-toggle');
+    toggleButton.title = 'Показать / скрыть панель';
+    toggleButton.setAttribute('aria-expanded', 'true');
+    for (let i = 0; i < 3; i++) toggleButton.append(document.createElement('span'));
+
+    function collapsePanel(collapsed: boolean) {
+        element.classList.toggle('collapsed', collapsed);
+        element.inert = collapsed;
+        toggleButton.setAttribute('aria-expanded', String(!collapsed));
+    }
+    toggleButton.addEventListener('click', () => collapsePanel(!element.inert));
+
     let resizeStartX = 0;
     let resizeStartWidth = 0;
     resizeHandle.addEventListener('pointerdown', (event) => {
@@ -632,21 +645,19 @@ export function createPanel(options: {
     resizeHandle.addEventListener('pointermove', (event) => {
         if (!resizeHandle.hasPointerCapture(event.pointerId)) return;
         const width = resizeStartWidth + resizeStartX - event.clientX;
-        element.classList.toggle('collapsed', width <= 90);
-        const bounded = Math.min(Math.max(width, 180), window.innerWidth * 0.65);
-        element.style.setProperty('--panel-width', `${width <= 90 ? resizeStartWidth : bounded}px`);
+        element.classList.toggle('closing', width < Math.min(150, window.innerWidth * 0.3));
+        element.style.setProperty('--panel-width', `${Math.max(0, width)}px`);
     });
 
+    resizeHandle.addEventListener('pointerup', () => {
+        if (element.classList.contains('closing')) {
+            element.classList.remove('resizing');
+            element.style.setProperty('--panel-width', `${resizeStartWidth}px`);
+            collapsePanel(true);
+        }
+    });
     resizeHandle.addEventListener('lostpointercapture', () => {
-        element.classList.remove('resizing');
-    });
-
-    const toggleButton = document.createElement('button');
-    toggleButton.classList.add('panel-toggle');
-    toggleButton.textContent = '☰';
-    toggleButton.title = 'Показать / скрыть панель';
-    toggleButton.addEventListener('click', () => {
-        element.classList.toggle('collapsed');
+        element.classList.remove('resizing', 'closing');
     });
 
     let time = 0;

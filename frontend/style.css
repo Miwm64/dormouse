@@ -79,7 +79,7 @@ canvas {
 
 
 .layout {
-  --panel-width: max(20vw, 220px);
+  --panel-width: 20vw;
   display: flex;
   flex-direction: column;
   width: 100vw;
@@ -183,11 +183,13 @@ canvas {
 
 .side-panel {
   position: relative;
-  flex: 0 0 min(var(--panel-width), 65vw);
+  --panel-size: clamp(min(300px, 55vw), var(--panel-width), 65vw);
+  --slide: 360ms cubic-bezier(.22, 1, .36, 1);
+  flex: 0 0 var(--panel-size);
   min-width: 0;
   background: var(--panel-bg);
   color: var(--text);
-  transition: margin-right 0.3s ease;
+  transition: margin-right var(--slide), flex-basis var(--slide);
 }
 
 .panel-content {
@@ -197,6 +199,8 @@ canvas {
   padding: 16px;
   overflow-y: auto;
   border-left: 1px solid var(--panel-border);
+  transform-origin: right center;
+  transition: transform var(--slide), opacity 200ms ease;
 }
 
 .side-panel.resizing {
@@ -205,7 +209,17 @@ canvas {
 }
 
 .side-panel.collapsed {
-  margin-right: calc(-1 * min(var(--panel-width), 65vw));
+  margin-right: calc(-1 * var(--panel-size));
+}
+
+.side-panel.collapsed .panel-content,
+.side-panel.closing .panel-content {
+  opacity: 0;
+  transform: translateX(24px) scale(.96);
+}
+
+.side-panel.closing .panel-content {
+  opacity: .5;
 }
 
 .side-panel.collapsed .panel-resize-handle {
@@ -372,6 +386,26 @@ canvas {
   border: 1px solid var(--button-border);
   border-radius: 8px;
   cursor: pointer;
+}
+
+.panel-toggle span {
+  position: absolute;
+  left: 10px;
+  top: 18px;
+  width: 18px;
+  height: 2px;
+  border-radius: 2px;
+  background: currentColor;
+  transition: transform 300ms cubic-bezier(.34, 1.56, .64, 1);
+}
+
+.panel-toggle span:first-child { transform: translateY(-6px); }
+.panel-toggle span:last-child { transform: translateY(6px); }
+.panel-toggle[aria-expanded="false"] span:first-child { transform: translate(-5px, -4px) rotate(-45deg) scaleX(.65); }
+.panel-toggle[aria-expanded="false"] span:last-child { transform: translate(-5px, 4px) rotate(45deg) scaleX(.65); }
+
+@media (prefers-reduced-motion: reduce) {
+  .side-panel, .panel-content, .panel-toggle span { transition: none; }
 }
 
 .palette-legend {
@@ -567,10 +601,6 @@ canvas {
 }
 
 @media (max-width: 760px) {
-  .layout {
-    --panel-width: min(42vw, 320px);
-  }
-
   .panel-content {
     padding: 12px;
   }
