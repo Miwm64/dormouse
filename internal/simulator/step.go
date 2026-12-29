@@ -148,7 +148,7 @@ func (e *Engine) checkSolidTemperatures() error {
 			e.state = MaterialFailed
 			return nil
 		}
-		if !(t >= freezingPointKelvin) {
+		if !validTemperature(t) {
 			return fmt.Errorf("cell %d: %g K outside measured solid properties for %s", i, t, id)
 		}
 	}

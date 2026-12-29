@@ -11,6 +11,7 @@ const (
 	MaterialPlastic     MaterialID = "plastic"
 	MaterialWood        MaterialID = "wood"
 	freezingPointKelvin            = 273.15
+	minTemperature                 = freezingPointKelvin - 100
 	gravity                        = 9.81
 )
 
@@ -23,8 +24,10 @@ var failureTemp = map[MaterialID]float64{
 }
 
 // температуропроводность
+// From −100 °C in 20 K intervals (docs/report/src/materials.tex).
 var solidDiffusivity = map[MaterialID][]float64{
 	MaterialNickel: {
+		34.4, 30.4, 27.7, 25.7, 23.8,
 		22.0, 21.8, 21.6, 21.3, 21.1, 20.9, 20.7, 20.5, 20.2, 20.0,
 		19.8, 19.6, 19.4, 19.1, 18.9, 18.7, 18.5, 18.3, 18.0, 17.8,
 		17.6, 17.4, 17.2, 16.9, 16.7, 16.5, 16.3, 16.2, 16.0, 15.9,
@@ -35,12 +38,14 @@ var solidDiffusivity = map[MaterialID][]float64{
 		12.5, 12.5, 12.5,
 	},
 	MaterialAluminum: {
+		129.0, 115.6, 108.6, 104.4, 100.6,
 		97.0, 96.5, 95.9, 95.4, 94.9, 94.3, 93.8, 93.3, 92.7, 92.2,
 		91.7, 91.1, 90.6, 90.1, 89.5, 89.0, 88.4, 87.8, 87.2, 86.6,
 		86.0, 85.4, 84.8, 84.2, 83.6, 83.0, 82.4, 81.8, 81.2, 80.6,
 		80.0, 80.0, 80.0,
 	},
 	MaterialCopper: {
+		141.1, 128.7, 122.5, 119.0, 115.7,
 		112.5, 112.0, 111.5, 111.0, 110.5, 110.0, 109.6, 109.2, 108.8, 108.4,
 		108.0, 107.6, 107.2, 106.8, 106.4, 106.0, 105.8, 105.6, 105.4, 105.2,
 		105.0, 104.8, 104.6, 104.4, 104.2, 104.0, 103.8, 103.6, 103.4, 103.2,
@@ -49,6 +54,7 @@ var solidDiffusivity = map[MaterialID][]float64{
 		100.0, 100.0, 100.0, 100.0,
 	},
 	MaterialIron: {
+		35.5, 31.2, 28.3, 26.0, 23.9,
 		22.0, 21.9, 21.7, 21.6, 21.4, 21.2, 21.1, 20.9, 20.8, 20.6,
 		20.5, 20.4, 20.2, 20.1, 19.9, 19.8, 19.6, 19.4, 19.3, 19.1,
 		19.0, 18.8, 18.6, 18.5, 18.3, 18.1, 17.9, 17.8, 17.6, 17.4,
@@ -59,6 +65,7 @@ var solidDiffusivity = map[MaterialID][]float64{
 		12.0, 12.0, 12.0, 12.0, 12.0, 12.0,
 	},
 	MaterialPlatinum: {
+		28.1, 26.7, 25.9, 25.4, 24.9,
 		24.4, 24.4, 24.4, 24.5, 24.5, 24.5, 24.5, 24.6, 24.6, 24.6,
 		24.6, 24.7, 24.7, 24.7, 24.7, 24.8, 24.8, 24.8, 24.8, 24.9,
 		24.9, 24.9, 24.9, 25.0, 25.0, 25.0, 25.0, 25.0, 25.1, 25.1,
@@ -69,6 +76,7 @@ var solidDiffusivity = map[MaterialID][]float64{
 		25.8, 25.8, 25.8, 25.8, 25.8, 25.8,
 	},
 	MaterialGold: {
+		142.5, 135.4, 131.8, 129.8, 127.9,
 		126.0, 125.5, 124.9, 124.4, 123.9, 123.3, 122.8, 122.3, 121.7, 121.2,
 		120.7, 120.1, 119.6, 119.1, 118.5, 118.0, 117.5, 116.9, 116.4, 115.9,
 		115.3, 114.8, 114.3, 113.7, 113.2, 112.7, 112.1, 111.6, 111.1, 110.5,
@@ -77,6 +85,7 @@ var solidDiffusivity = map[MaterialID][]float64{
 		110.0, 110.0, 110.0,
 	},
 	MaterialSilver: {
+		184.6, 178.0, 174.6, 172.9, 171.1,
 		169.4, 168.7, 167.9, 167.2, 166.4, 165.7, 165.0, 164.2, 163.5, 162.7,
 		162.0, 161.3, 160.5, 159.8, 159.0, 158.3, 157.8, 157.3, 156.9, 156.4,
 		155.9, 155.4, 154.9, 154.5, 154.0, 153.5, 153.0, 152.5, 152.1, 151.6,
@@ -84,27 +93,32 @@ var solidDiffusivity = map[MaterialID][]float64{
 		145.2, 144.6, 144.0, 143.4, 142.8, 142.2, 142.2, 142.2,
 	},
 	MaterialLead: {
+		26.0, 25.7, 25.3, 24.9, 24.4,
 		24.0, 23.8, 23.5, 23.3, 23.1, 22.8, 22.6, 22.4, 22.1, 21.9,
 		21.7, 21.4, 21.2, 21.0, 20.7, 20.5, 20.5,
 	},
 	MaterialZinc: {
+		48.4, 45.7, 44.3, 43.5, 42.8,
 		42.0, 41.7, 41.4, 41.1, 40.8, 40.5, 40.2, 39.9, 39.6, 39.3,
 		39.0, 38.7, 38.4, 38.1, 37.8, 37.5, 37.2, 36.9, 36.6, 36.3,
 		36.0,
 	},
 	MaterialMagnesium: {
+		113.0, 106.3, 102.8, 100.6, 98.6,
 		97.0, 96.3, 95.5, 94.8, 94.1, 93.3, 92.6, 91.9, 91.1, 90.4,
 		89.7, 88.9, 88.2, 87.5, 86.7, 86.0, 85.3, 84.5, 83.8, 83.1,
 		82.3, 81.6, 80.9, 80.1, 79.4, 78.7, 77.9, 77.2, 76.5, 75.7,
 		75.0, 75.0, 75.0,
 	},
 	MaterialGlass: {
+		0.54, 0.54, 0.54, 0.55, 0.55,
 		0.55, 0.55, 0.55, 0.56, 0.56, 0.56, 0.56, 0.57, 0.57, 0.57,
 		0.57, 0.58, 0.58, 0.58, 0.58, 0.58, 0.59, 0.59, 0.59, 0.59,
 		0.60, 0.60, 0.60, 0.60, 0.61, 0.61, 0.61, 0.61, 0.62, 0.62,
 		0.62,
 	},
 	MaterialConcrete: {
+		0.56, 0.56, 0.56, 0.55, 0.55,
 		0.55, 0.55, 0.55, 0.54, 0.54, 0.54, 0.54, 0.54, 0.53, 0.53,
 		0.53, 0.53, 0.53, 0.52, 0.52, 0.52, 0.52, 0.52, 0.51, 0.51,
 		0.51, 0.51, 0.51, 0.50, 0.50, 0.50, 0.50, 0.50, 0.49, 0.49,
@@ -113,6 +127,7 @@ var solidDiffusivity = map[MaterialID][]float64{
 		0.45,
 	},
 	MaterialGranite: {
+		1.41, 1.41, 1.41, 1.40, 1.40,
 		1.40, 1.39, 1.39, 1.38, 1.38, 1.37, 1.36, 1.36, 1.35, 1.35,
 		1.34, 1.33, 1.33, 1.32, 1.32, 1.31, 1.30, 1.30, 1.29, 1.29,
 		1.28, 1.27, 1.27, 1.26, 1.26, 1.25, 1.24, 1.24, 1.23, 1.23,
@@ -122,10 +137,12 @@ var solidDiffusivity = map[MaterialID][]float64{
 		1.10, 1.10, 1.10,
 	},
 	MaterialPlastic: {
+		0.21, 0.21, 0.21, 0.20, 0.20,
 		0.20, 0.19, 0.19, 0.18, 0.18, 0.17, 0.17, 0.16, 0.15, 0.15,
 		0.14, 0.14, 0.13, 0.13, 0.12,
 	},
 	MaterialWood: {
+		0.19, 0.19, 0.19, 0.18, 0.18,
 		0.18, 0.18, 0.18, 0.17, 0.17, 0.17, 0.17, 0.16, 0.16, 0.16,
 		0.16, 0.16, 0.15, 0.15, 0.15,
 	},
@@ -187,7 +204,37 @@ var solidConductivity = map[MaterialID][]float64{
 	},
 }
 
-var dryAir = struct{ conductivity, viscosity, prandtl []float64 }{
+// Conductivity below 0 °C uses 20 K intervals instead of 100 K.
+// Values from docs/report/src/materials.tex, −100 through 0 °C.
+var coldConductivity = map[MaterialID][]float64{
+	MaterialNickel:    {107.7, 103.8, 99.7, 95.5, 91.3, 87.1},
+	MaterialAluminum:  {245.2, 238.1, 235.7, 235.7, 235.7, 235.7},
+	MaterialCopper:    {417.4, 404.2, 397.6, 394.5, 391.3, 388.1},
+	MaterialIron:      {96.1, 92.9, 89.3, 85.6, 81.8, 78.1},
+	MaterialPlatinum:  {71.7, 70.9, 70.4, 70.1, 69.9, 69.6},
+	MaterialGold:      {323.9, 320.7, 318.6, 316.9, 315.3, 313.7},
+	MaterialSilver:    {424.3, 420.3, 418.8, 418.5, 418.3, 418.0},
+	MaterialLead:      {37.5, 37.2, 36.7, 36.2, 35.6, 35.1},
+	MaterialZinc:      {121.6, 119.7, 118.7, 118.1, 117.6, 117.0},
+	MaterialMagnesium: {179.6, 178.3, 177.0, 175.6, 174.3, 173.0},
+	MaterialGlass:     {1.14, 1.14, 1.15, 1.15, 1.16, 1.16},
+	MaterialConcrete:  {1.13, 1.13, 1.12, 1.12, 1.11, 1.11},
+	MaterialGranite:   {3.06, 3.05, 3.03, 3.02, 3.00, 2.99},
+	MaterialPlastic:   {0.53, 0.52, 0.50, 0.49, 0.47, 0.46},
+	MaterialWood:      {0.15, 0.15, 0.15, 0.15, 0.15, 0.15},
+}
+
+// Air below freezing, −100, −50 and 0 °C. The shared endpoint matches dryAir.
+// https://dpva.ru/Guide/GuideMedias/GuideAir/AirMaihHeatPropAndPrandtl/
+type airTable struct{ conductivity, viscosity, prandtl []float64 }
+
+var coldAir = airTable{
+	conductivity: []float64{0.0160, 0.0204, 0.0243},
+	viscosity:    []float64{5.95, 9.55, 13.30},
+	prandtl:      []float64{0.74, 0.725, 0.71},
+}
+
+var dryAir = airTable{
 	conductivity: []float64{
 		0.0243, 0.0314, 0.0398, 0.0446, 0.0507, 0.0565, 0.0618, 0.0668, 0.0715, 0.0759,
 		0.0800, 0.0837, 0.0871, 0.0903, 0.0933, 0.0961,
@@ -202,13 +249,21 @@ var dryAir = struct{ conductivity, viscosity, prandtl []float64 }{
 	},
 }
 
+func validTemperature(t float64) bool {
+	return t >= math.Nextafter(minTemperature, math.Inf(-1)) && !math.IsInf(t, 1)
+}
+
 // interpolateCurve accepts kelvin and returns interpolated value
-func interpolateCurve(values []float64, spacing, temperature float64) (float64, bool) {
-	if len(values) == 0 || !(temperature >= freezingPointKelvin && temperature <= freezingPointKelvin+float64(len(values)-1)*spacing) {
+func interpolateCurve(values []float64, start, spacing, temperature float64) (float64, bool) {
+	// A JS conversion of −100 °C can round one ULP below 173.15 K.
+	if temperature < start && temperature >= math.Nextafter(start, math.Inf(-1)) {
+		temperature = start
+	}
+	if len(values) == 0 || !(temperature >= start && temperature <= start+float64(len(values)-1)*spacing) {
 		return 0, false
 	}
 	knot := func(i int) float64 {
-		return freezingPointKelvin + float64(i)*spacing
+		return start + float64(i)*spacing
 	}
 	upper := sort.Search(len(values), func(i int) bool {
 		return knot(i) >= temperature
@@ -222,18 +277,21 @@ func interpolateCurve(values []float64, spacing, temperature float64) (float64, 
 	return values[lower] + fraction*(values[upper]-values[lower]), true
 }
 
-func solidPropertyAt(values []float64, spacing, temperature float64) (float64, bool) {
-	last := freezingPointKelvin + float64(len(values)-1)*spacing
-	return interpolateCurve(values, spacing, min(temperature, last))
+func solidPropertyAt(values []float64, start, spacing, temperature float64) (float64, bool) {
+	last := start + float64(len(values)-1)*spacing
+	return interpolateCurve(values, start, spacing, min(temperature, last))
 }
 
 func diffusivityAt(material MaterialID, temperature float64) (float64, bool) {
-	value, ok := solidPropertyAt(solidDiffusivity[material], 20, temperature)
+	value, ok := solidPropertyAt(solidDiffusivity[material], minTemperature, 20, temperature)
 	return value * 1e-6, ok
 }
 
 func conductivityAt(material MaterialID, temperature float64) (float64, bool) {
-	return solidPropertyAt(solidConductivity[material], 100, temperature)
+	if temperature < freezingPointKelvin {
+		return interpolateCurve(coldConductivity[material], minTemperature, 20, temperature)
+	}
+	return solidPropertyAt(solidConductivity[material], freezingPointKelvin, 100, temperature)
 }
 
 // conductionStepLimit returns interior stability limit in seconds.
@@ -296,13 +354,17 @@ func faceHeatTransfer(environment EnvironmentID, face faceOrientation, surface, 
 	}
 
 	film := (surface + ambient) / 2
-	conductivity, ok := interpolateCurve(dryAir.conductivity, 100, film)
+	table, start, spacing := &dryAir, float64(freezingPointKelvin), 100.0
+	if film < freezingPointKelvin {
+		table, start, spacing = &coldAir, minTemperature, 50
+	}
+	conductivity, ok := interpolateCurve(table.conductivity, start, spacing, film)
 	if !ok {
 		return 0, fmt.Errorf("film temperature %g K outside dry-air table", film)
 	}
 
-	viscosity, _ := interpolateCurve(dryAir.viscosity, 100, film)
-	prandtl, _ := interpolateCurve(dryAir.prandtl, 100, film)
+	viscosity, _ := interpolateCurve(table.viscosity, start, spacing, film)
+	prandtl, _ := interpolateCurve(table.prandtl, start, spacing, film)
 	viscosity *= 1e-6
 	airDiffusivity := viscosity / prandtl
 	rayleigh := gravity * math.Abs(surface-ambient) * cellSize * cellSize * cellSize / (film * viscosity * airDiffusivity)

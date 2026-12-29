@@ -76,10 +76,13 @@ func (e *Engine) SetPhysicsParams(params PhysicsParams) error {
 		return fmt.Errorf("unknown environment: %q", params.EnvironmentID)
 	}
 
-	if !positiveFinite(params.InitialTemp) {
-		return fmt.Errorf("initial temperature must be positive")
+	if !validTemperature(params.InitialTemp) {
+		return fmt.Errorf("initial temperature must be at least 173.15 K")
 	}
 
+	if params.EnvironmentID == EnvironmentAir && !validTemperature(params.AmbientTemp) {
+		return fmt.Errorf("air temperature must be at least 173.15 K")
+	}
 	if !positiveFinite(params.AmbientTemp) {
 		return fmt.Errorf("ambient temperature must be positive")
 	}
@@ -117,8 +120,8 @@ func (e *Engine) AddHeatPoint(point HeatPoint) (int, error) {
 		return 0, fmt.Errorf("heat point duration must be positive")
 	}
 
-	if !positiveFinite(point.TargetTemp) {
-		return 0, fmt.Errorf("target temperature in kelvins must be positive")
+	if !validTemperature(point.TargetTemp) {
+		return 0, fmt.Errorf("target temperature must be at least 173.15 K")
 	}
 
 	if !point.Position.finite() {
