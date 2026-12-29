@@ -173,7 +173,7 @@ var cellFaces = [...]struct {
 type cellExchange struct {
 	neighbors    int
 	neighborSum  float64
-	faceTransfer // sums over exposed faces, except for the common Rayleigh number
+	faceTransfer // sums over exposed faces
 }
 
 func (e *Engine) exchangeAt(i int, t float64) (cellExchange, error) {
@@ -190,14 +190,15 @@ func (e *Engine) exchangeAt(i int, t float64) (cellExchange, error) {
 				continue
 			}
 		}
-		h, err := faceHeatTransfer(e.physics.EnvironmentID, face.orientation, t, e.physics.AmbientTemp, g.CellSize, defaultEmissivity(e.physics.MaterialID))
+		length := e.convectionLengths[face.orientation]
+		h, err := faceHeatTransfer(e.physics.EnvironmentID, face.orientation, t, e.physics.AmbientTemp, length, defaultEmissivity(e.physics.MaterialID))
 		if err != nil {
 			return cellExchange{}, err
 		}
 		ex.convection += h.convection
 		ex.radiation += h.radiation
 		ex.nusselt += h.nusselt
-		ex.rayleigh = h.rayleigh // Same film temperature and length on all faces.
+		ex.rayleigh += h.rayleigh
 	}
 
 	return ex, nil

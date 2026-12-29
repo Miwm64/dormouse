@@ -8,10 +8,11 @@ import (
 type Engine struct {
 	state EngineState
 
-	grid         GridSpec
-	solidMask    []uint8
-	physics      PhysicsParams
-	temperatures []float64
+	grid              GridSpec
+	solidMask         []uint8
+	convectionLengths [3]float64 // indexed by faceOrientation
+	physics           PhysicsParams
+	temperatures      []float64
 
 	time          float64
 	intervalStart float64
@@ -59,6 +60,7 @@ func (e *Engine) Init(shape ShapeData) error {
 	e.state = Ready
 	e.grid = shape.Grid
 	e.solidMask = append([]uint8(nil), shape.SolidMask...)
+	e.convectionLengths = shape.convectionLengths()
 	return nil
 }
 
