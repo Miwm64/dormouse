@@ -30,12 +30,12 @@ func TestNAFEMST2(t *testing.T) {
 				sum := old[i-1] + old[i+1] - 2*old[i]
 				next[i] = old[i] + dt*cellTemperatureRate(old[i], ambient, sum, 0, a, dx)
 			}
-			h, err := faceHeatTransfer(EnvironmentVacuum, verticalFace, old[n], ambient, dx, emissivity)
+			transfer, err := faceHeatTransfer(EnvironmentVacuum, verticalFace, old[n], ambient, dx, emissivity)
 			if err != nil {
 				t.Fatal(err)
 			}
 			// The last node represents half a cell, so both fluxes have twice the weight.
-			next[n] = old[n] + dt*cellTemperatureRate(old[n], ambient, 2*(old[n-1]-old[n]), 2*h*dx/k, a, dx)
+			next[n] = old[n] + dt*cellTemperatureRate(old[n], ambient, 2*(old[n-1]-old[n]), 2*transfer.radiation*dx/k, a, dx)
 		})
 		t.Logf("T2: dx=%.0f mm, steps=%d, B=%.6f K", dx*1000, steps, temp[n])
 		if math.Round(temp[n]) != 927 {

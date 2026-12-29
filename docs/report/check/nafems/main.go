@@ -53,8 +53,9 @@ func run(n int) {
 		SolidMask: mask,
 	}))
 	const cold = 273.15
-	// An explicit step must be below the copper stability limit.
-	const maxDiffusivity = 112.5e-6
+	// Keep each mirrored boundary update within one solver step. The copper
+	// table now reaches its maximum diffusivity at -100 °C.
+	const maxDiffusivity = 141.1e-6
 	dt := 0.15 * h * h / maxDiffusivity
 	must(e.SetPhysicsParams(simulator.PhysicsParams{
 		MaterialID: simulator.MaterialCopper, EnvironmentID: simulator.EnvironmentVacuum,

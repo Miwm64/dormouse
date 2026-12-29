@@ -29,6 +29,8 @@ type SimulatorEngine interface {
 	GetTime() float64
 	GetFailure() *FailureEvent
 	GetGridView() (GridView, error)
+	// Pass nil to request body statistics without a selected cell.
+	GetEducationReport(position *Point3D) (EducationReport, error)
 	GetRenderSnapshot(stride int) (RenderSnapshot, error)
 	// GetPoint samples the body on the closed grid. It returns false when
 	// no solid cell contributes to the reading.
