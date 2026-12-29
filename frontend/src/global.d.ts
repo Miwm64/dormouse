@@ -85,6 +85,33 @@ type SimulatorPointReading =
     | { ok: true; temperature: number }
     | { ok: false; temperature: 0 };
 
+interface SimulatorCellReport {
+    center: SimulatorPoint3D;
+    temperature: number;
+    pointTemperature: number;
+    exposedFaces: number;
+    conductivity: number;
+    diffusivity: number;
+    hConvection: number;
+    hRadiation: number;
+    rayleigh: number | null;
+    nusselt: number | null;
+    /** Изменения за последний вызов simulateNext, К. */
+    change: { conduction: number; convection: number; radiation: number; source: number };
+}
+
+interface SimulatorEducationReport {
+    time: number;
+    intervalStart: number;
+    physics: SimulatorPhysicsParams;
+    cellSize: number;
+    solidCells: number;
+    minTemp: number;
+    meanTemp: number;
+    maxTemp: number;
+    cell: SimulatorCellReport | null;
+}
+
 /** Синхронный API, доступный после запуска Go-модуля WebAssembly. */
 declare const Simulator: {
     init(shape: SimulatorShapeData): SimulatorResponse;
@@ -102,5 +129,6 @@ declare const Simulator: {
     getGridView(): SimulatorResponse<SimulatorGridView>;
     /** stride — целый положительный шаг выборки по каждой оси. */
     getRenderSnapshot(stride: number): SimulatorResponse<SimulatorRenderSnapshot>;
+    getEducationReport(position?: SimulatorPoint3D): SimulatorResponse<SimulatorEducationReport>;
     getPoint(position: SimulatorPoint3D): SimulatorResponse<SimulatorPointReading>;
 };

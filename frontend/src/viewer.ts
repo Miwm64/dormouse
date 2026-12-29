@@ -41,7 +41,7 @@ const MARKER_COLORS: Record<Marker['state'], [number, number, number, number]> =
     preview: [0.24, 0.86, 1.0, 0.7],
 };
 
-export function createViewer(container: HTMLElement): Viewer {
+export function createViewer(container: HTMLElement, onProbeChange: (point: Point3D | null) => void): Viewer {
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x111419); //фон 0x111111 - чёрный
     //scene.add(new THREE.AxesHelper(200));
@@ -263,7 +263,9 @@ export function createViewer(container: HTMLElement): Viewer {
     }
 
     function selectProbe(point: Point3D | null) {
+        if (probe === point) return;
         probe = point;
+        onProbeChange(point);
         pin.hidden = !point;
         refreshProbe();
     }

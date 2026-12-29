@@ -2,7 +2,7 @@ import { makeMask, type Shape } from './shapes';
 
 export const T_MIN = -100; // °C: всё холоднее показывается как -100
 export const T_MAX = 1700; // °C: всё горячее показывается как 1700
-const KELVIN = 273.15;
+export const KELVIN = 273.15;
 
 // ---------- Типы ----------
 // На фронте: температура в °C, координаты и размеры в ячейках сетки
@@ -105,6 +105,10 @@ export function removeHeatPoint(point: HeatPoint, time: number): void {
         unwrap(Simulator.removeHeatPoint(id));
     }
     backendIds.delete(point.id);
+}
+
+export function getEducationReport(point: Point3D | null): SimulatorEducationReport {
+    return unwrap(Simulator.getEducationReport(point ? toMeters(point) : undefined));
 }
 
 export function getTemperatureAt(position: Point3D): number | null {

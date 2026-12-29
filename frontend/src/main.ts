@@ -1,6 +1,7 @@
 import '../style.css';
 import { loadWasm } from './script';
 import { createViewer, type Marker, type Viewer } from './viewer';
+import { createEducationPanel } from './ui/education';
 import { createPanel } from './ui/panel';
 import { createPaletteLegend } from './ui/palette';
 import {
@@ -61,6 +62,7 @@ function start() {
             time = result.simulationTime;
             viewer!.updateTemperatures(result.bytes);
             panel.setStopwatch(time);
+            education.update();
             refreshMarkers();
 
             if (result.failure) {
@@ -210,7 +212,10 @@ function start() {
     layout.append(panel.topbar, workspace, footer);
     document.body.appendChild(layout);
 
-    viewer = createViewer(viewport);
+    const education = createEducationPanel();
+    panel.topbar.append(education.toggle);
+    viewer = createViewer(viewport, education.selectPoint);
+    viewport.append(education.element);
     const savedTheme = localStorage.getItem('dormouse-theme') === 'light' ? 'light' : 'dark';
     viewer.setTheme(savedTheme);
     viewport.appendChild(panel.toggleButton);
@@ -241,6 +246,7 @@ function start() {
             time = 0;
             panel.setActiveShape(shape);
             panel.setStopwatch(time);
+            education.update();
             panel.setFailed(false);
             panel.setHeatPoints(heatPoints, selectedIds);
             panel.setCheckStatus('Расчёт сброшен.');

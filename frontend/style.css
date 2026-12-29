@@ -613,3 +613,47 @@ canvas {
   background: white;
   border: 1px solid black;
 }
+
+.education {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  width: min(320px, 40%);
+  max-height: calc(100% - 32px);
+  overflow: auto;
+  padding: 4px 14px;
+  border: 1px solid var(--panel-border);
+  border-radius: 8px;
+  background: var(--panel-bg);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.education details { padding: 10px 0; }
+.education details + details { border-top: 1px solid var(--menu-border); }
+.education summary { cursor: pointer; font-weight: 650; }
+.education .reading {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  margin-top: 6px;
+  color: var(--muted);
+}
+
+.education .reading span {
+  margin-left: auto;
+  color: var(--text);
+  text-align: right;
+}
+
+@media (max-width: 970px) {
+  .topbar { flex-wrap: wrap; }
+  .education {
+    top: auto;
+    bottom: 8px;
+    left: 8px;
+    width: calc(100% - 16px);
+    max-height: 34%;
+  }
+}
