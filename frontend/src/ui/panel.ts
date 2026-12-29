@@ -65,7 +65,27 @@ export function createPanel(options: {
 
     const brand = document.createElement('div');
     brand.classList.add('brand');
-    brand.textContent = 'Dormouse';
+    const logo = document.createElement('button');
+    logo.className = 'brand-logo';
+    const mouse = document.createElement('img');
+    mouse.src = '/favicon.svg';
+    mouse.alt = 'Соня';
+    logo.append(mouse);
+    const message = document.createElement('span');
+    message.className = 'brand-message';
+    message.hidden = true;
+    message.textContent = 'Тише! Я в режиме энергосбережения… zZz';
+    let clicks = 0;
+    let timer: number | undefined;
+    logo.addEventListener('click', () => {
+        window.clearTimeout(timer);
+        if (++clicks === 5) message.hidden = false;
+        timer = window.setTimeout(() => {
+            clicks = 0;
+            message.hidden = true;
+        }, message.hidden ? 1200 : 4000);
+    });
+    brand.append(logo, 'Dormouse', message);
 
     const appTitle = document.createElement('div');
     appTitle.classList.add('app-title');

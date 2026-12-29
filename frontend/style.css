@@ -96,6 +96,7 @@ canvas {
 }
 
 .topbar {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 20px;
@@ -704,4 +705,43 @@ canvas {
   border: 0;
   padding: 0;
   cursor: pointer;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.brand-logo {
+  display: flex;
+  padding: 3px;
+  background: #fff;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.brand-logo img { width: 42px; }
+
+.brand-message {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 10px);
+  left: 16px;
+  pointer-events: none;
+  width: min(250px, 85vw);
+  white-space: normal;
+  padding: 12px;
+  background: var(--panel-bg);
+  border: 1px solid var(--panel-border);
+  border-radius: 8px;
+  font-size: 14px;
+}
+
+@media (max-width: 520px) {
+  .brand { font-size: 20px; }
+  .brand-logo img { width: 32px; }
+  .topbar { padding: 8px 12px; gap: 6px 10px; }
+  .app-title { font-size: 15px; padding-left: 10px; }
 }
