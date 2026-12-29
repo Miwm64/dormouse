@@ -59,9 +59,10 @@ function start() {
     function advance(seconds: number) {
         try {
             const result = stepSimulation(seconds);
+            const elapsed = result.simulationTime - time;
             time = result.simulationTime;
             viewer!.updateTemperatures(result.bytes);
-            panel.setStopwatch(time);
+            panel.setStopwatch(time, elapsed);
             education.update();
             refreshMarkers();
 
@@ -80,17 +81,23 @@ function start() {
         }
     }
 
-    function playSimulation() {
+    function playSimulation(duration = Infinity) {
         if (simTimer !== null) return;
+        const until = time + duration;
         panel.setRunning(true);
         panel.setCheckStatus('');
         // WASM работает синхронно. Ограничиваем порцию расчёта и отдаём управление браузеру.
         let limit = 0.5;
         function tick() {
             const start = performance.now();
-            const seconds = Math.min(limit, STEP_MS * speed / 1000);
+            const seconds = Math.min(until - time, limit, STEP_MS * speed / 1000);
             advance(seconds);
             if (simTimer === null) return;
+            if (until - time < 1e-9) {
+                pauseSimulation();
+                panel.setCheckStatus(`Проверка завершена. Прошло ${duration} с.`);
+                return;
+            }
             const elapsed = Math.max(1, performance.now() - start);
             limit = Math.min(5, Math.max(STEP_SEC, Math.round(seconds * 300 / elapsed) / 10));
             simTimer = window.setTimeout(tick, Math.max(0, seconds * 1000 / speed - elapsed));
@@ -196,7 +203,8 @@ function start() {
         onStep: () => advance(STEP_SEC),
         onReset: () => rebuild(),
         onSpeedChange: (value) => { speed = value; },
-        onPlay: playSimulation,
+        onPlay: () => playSimulation(),
+        onCheck: playSimulation,
         onPause: pauseSimulation,
         onThemeChange: (theme) => {
             viewer?.setTheme(theme);

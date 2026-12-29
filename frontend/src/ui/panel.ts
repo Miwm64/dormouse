@@ -27,7 +27,7 @@ export type Panel = {
     closeDraft(): void;
     setFailed(failed: boolean): void;
     setRunning(running: boolean): void;
-    setStopwatch(seconds: number): void;
+    setStopwatch(seconds: number, step?: number): void;
 };
 
 export function createPanel(options: {
@@ -46,6 +46,7 @@ export function createPanel(options: {
     onReset: () => void;
     onStep: () => void;
     onSpeedChange: (speed: number) => void;
+    onCheck: (seconds: number) => void;
     onPlay: () => void;
     onPause: () => void;
     onThemeChange: (theme: 'dark' | 'light') => void;
@@ -451,6 +452,22 @@ export function createPanel(options: {
     const stepControls = document.createElement('div');
     stepControls.className = 'button-row';
     stepControls.append(stepButton, resetButton);
+    const duration = document.createElement('label');
+    duration.className = 'slider-label';
+    duration.textContent = 'Интервал проверки, с';
+    const interval = document.createElement('input');
+    interval.type = 'number';
+    interval.className = 'control-button';
+    interval.min = '0.01';
+    interval.step = '0.01';
+    interval.required = true;
+    interval.value = '1';
+    duration.append(interval);
+    const checkButton = button('Проверить', () => {
+        if (interval.reportValidity()) options.onCheck(interval.valueAsNumber);
+    });
+    checkButton.title = 'Продолжить расчёт на заданное время и остановиться';
+    checkSection.className = 'check-section';
     let failed = false;
 
     const stopwatchSection = document.createElement('div');
@@ -459,11 +476,13 @@ export function createPanel(options: {
     stopwatchLabel.classList.add('slider-label');
     stopwatchLabel.textContent = 'Время симуляции';
     const stopwatchValue = document.createElement('div');
-    stopwatchValue.textContent = '00:00.0';
+    stopwatchValue.textContent = '00:00.00';
     stopwatchValue.style.fontSize = '1.35rem';
     stopwatchValue.style.fontVariantNumeric = 'tabular-nums';
     stopwatchValue.style.fontWeight = '600';
-    stopwatchSection.append(stopwatchLabel, stopwatchValue);
+    const stepLabel = document.createElement('small');
+    stepLabel.textContent = 'Шаг 0,1 с';
+    stopwatchSection.append(stopwatchLabel, stopwatchValue, stepLabel);
 
     // Кнопки запуска и секундомер находятся в верхней панели.
     topControls.append(stopwatchSection, playButton, pauseButton);
@@ -503,7 +522,7 @@ export function createPanel(options: {
     });
     document.body.append(warningOverlay);
 
-    checkSection.append(speedLabel, stepControls, checkStatus);
+    checkSection.append(speedLabel, stepControls, duration, checkButton, checkStatus);
 
     // сборка
     element.append(pointsSection, ambientSection, physicsSection, shapeSection, cutSection, checkSection);
@@ -647,25 +666,26 @@ export function createPanel(options: {
             warningClose.focus();
         },
 
-        setStopwatch(seconds) {
+        setStopwatch(seconds, step = 0.1) {
+            stepLabel.textContent = `Шаг ${step.toLocaleString('ru-RU', { maximumFractionDigits: 4 })} с`;
             time = seconds;
             updateCounters();
-            const ticks = Math.round(seconds * 10);
-            const parts = [Math.floor(ticks / 600) % 60, Math.floor(ticks / 10) % 60];
-            if (ticks >= 36000) parts.unshift(Math.floor(ticks / 36000));
-            stopwatchValue.textContent = parts.map(n => String(n).padStart(2, '0')).join(':') + '.' + ticks % 10;
+            const ticks = Math.round(seconds * 100);
+            const parts = [Math.floor(ticks / 6000) % 60, Math.floor(ticks / 100) % 60];
+            if (ticks >= 360000) parts.unshift(Math.floor(ticks / 360000));
+            stopwatchValue.textContent = parts.map(n => String(n).padStart(2, '0')).join(':') + '.' + String(ticks % 100).padStart(2, '0');
         },
 
         setFailed(value) {
             failed = value;
             addButton.disabled = value;
             playButton.disabled = value;
-            stepButton.disabled = value;
+            checkButton.disabled = stepButton.disabled = value;
         },
 
         setRunning(running) {
             playButton.disabled = running || failed;
-            stepButton.disabled = running || failed;
+            checkButton.disabled = stepButton.disabled = running || failed;
             pauseButton.disabled = !running;
             playButton.classList.toggle('active', running);
         },

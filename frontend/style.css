@@ -156,7 +156,7 @@ canvas {
   color: var(--muted);
 }
 
-.top-controls>div>div:last-child {
+.top-controls>div>div:nth-child(2) {
   font-size: 22px !important;
 }
 
@@ -575,7 +575,7 @@ canvas {
     padding: 12px;
   }
 }
-.point-menu input[type="number"] {
+.side-panel input[type="number"] {
   display: block;
   width: 100%;
   box-sizing: border-box;
