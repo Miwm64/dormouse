@@ -1,0 +1,74 @@
+% Compile with XeLaTeX or Tectonic from this directory.
+\documentclass[12pt,a4paper]{article}
+\usepackage[vmargin=20mm,hmargin=15mm]{geometry}
+\usepackage{fontspec,amsmath,graphicx,xcolor,hyperref}
+\IfFontExistsTF{Times New Roman}{\setmainfont{Times New Roman}}{%
+  \IfFontExistsTF{Liberation Serif}{\setmainfont{Liberation Serif}}{%
+    \setmainfont{LibertinusSerif}[Extension=.otf,UprightFont=*-Regular,
+      BoldFont=*-Bold,ItalicFont=*-Italic,BoldItalicFont=*-BoldItalic]}}
+\hypersetup{colorlinks=true,linkcolor=black,citecolor=black,urlcolor=blue,
+  pdftitle={3D-симуляция распространения тепла по объекту}}
+\renewcommand{\contentsname}{Оглавление}
+\renewcommand{\refname}{Список источников}
+\setcounter{tocdepth}{2}
+\setcounter{secnumdepth}{2}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{4pt plus 1pt minus 1pt}
+\setlength{\emergencystretch}{3em}
+\clubpenalty=10000
+\widowpenalty=10000
+\raggedbottom
+
+% Общие размеры текста, заголовков и интервалов.
+\makeatletter
+\renewcommand{\normalsize}{\@setfontsize\normalsize{14bp}{18bp}}
+\renewcommand{\section}{\@startsection{section}{1}{0pt}
+  {-14pt}{7pt}{\raggedright\bfseries\fontsize{17bp}{21bp}\selectfont}}
+\renewcommand{\subsection}{\@startsection{subsection}{2}{0pt}
+  {-10pt}{4pt}{\raggedright\bfseries\fontsize{15bp}{18bp}\selectfont}}
+\renewcommand{\subsubsection}{\@startsection{subsubsection}{3}{0pt}
+  {-7pt}{2pt}{\raggedright\normalsize\bfseries}}
+\makeatother
+% В основной части в оглавление входят и заголовки без номера.
+% Оглавление и библиография остаются за пределами этой группы.
+\let\reportsection\section
+\let\reportsubsection\subsection
+\newcommand{\plainsection}[1]{\reportsection*{#1}\addcontentsline{toc}{section}{#1}}
+\newcommand{\plainsubsection}[1]{\reportsubsection*{#1}\addcontentsline{toc}{subsection}{#1}}
+\newcommand{\compactlist}{\setlength{\itemsep}{2pt}\setlength{\parsep}{0pt}}
+\newsavebox{\fitbox}
+\newcommand{\fit}[1]{\sbox{\fitbox}{#1}\ifdim\wd\fitbox>\linewidth
+  \resizebox{\linewidth}{!}{\usebox{\fitbox}}\else\usebox{\fitbox}\fi}
+\newcommand{\formula}[1]{\par\nopagebreak{\centering\fit{$\displaystyle #1$}\par}}
+\newcommand{\tableformat}{\fontsize{12bp}{15bp}\selectfont\setlength{\tabcolsep}{5pt}}
+\newcommand{\widetableformat}{\fontsize{9bp}{11.4bp}\selectfont\setlength{\tabcolsep}{2pt}}
+\newenvironment{reporttable}[2][\tableformat]{%
+  \par\smallskip\noindent\begin{minipage}{\linewidth}
+  \centering\tableformat
+  \refstepcounter{table}\textbf{Таблица~\thetable}~--- #2\par\smallskip
+  #1\ignorespaces}{\par\end{minipage}\par\smallskip}
+\begin{document}
+\normalsize
+\input{title}
+\begingroup
+\setlength{\parskip}{0pt}
+\fontsize{12bp}{15bp}\selectfont
+\tableofcontents
+\endgroup
+\clearpage
+\begingroup
+\RenewDocumentCommand{\section}{s}{\IfBooleanTF{#1}{\plainsection}{\reportsection}}
+\RenewDocumentCommand{\subsection}{s}{\IfBooleanTF{#1}{\plainsubsection}{\reportsubsection}}
+\plainsection{Введение}
+\input{introduction}
+\input{physics}
+\input{materials}
+\input{heat-transfer}
+\input{derivation}
+\input{experiment}
+\input{validation}
+\input{nafems}
+\input{conclusion}
+\endgroup
+\input{references}
+\end{document}

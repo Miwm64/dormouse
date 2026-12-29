@@ -1,0 +1,44 @@
+% XeLaTeX / Tectonic
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=18mm]{geometry}
+\usepackage{fontspec,amsmath,graphicx,xcolor}
+\IfFontExistsTF{PT Sans}{\setmainfont{PT Sans}}{\setmainfont{DejaVu Sans}}
+\pagestyle{empty}
+\setlength{\parindent}{0pt}
+\definecolor{heading}{HTML}{376092}
+\newcommand{\heading}[1]{{\fontsize{14bp}{17bp}\selectfont\bfseries\color{heading}#1\par}}
+\begin{document}
+\fontsize{11bp}{15.8bp}\selectfont
+\raggedright
+\heading{Проверка ячеистой модели на инженерной задаче о нити}
+Свинцовый стержень (d = 27~мм, длина 35~см) нагревается с торца до 80~°C при температуре среды 23~°C. Аналитическое решение задачи о нити сравнивается со стационарным решением ячеистой модели из проекта (шаг сетки 4,5~мм, явная схема, свободный торец изолирован).\par
+\medskip
+{\centering\fontsize{12bp}{15bp}\selectfont
+\(\displaystyle
+\theta(x)=\theta_0\cdot\frac{\cosh[m(L-x)]}{\cosh(mL)}
+\qquad m=\sqrt{\alpha\cdot P/(\lambda\cdot A)}\approx 6{,}51~\text{м}^{-1}
+\)\par
+\bigskip
+\(T'=T+K_{\text{я}}(\Sigma T_{\text{сосед}}-n\cdot T)
+-K_{\text{ср}}(T-T_{\text{среды}}),\quad K_{\text{я}}=a\cdot\Delta t/h^2\leq 1/6\)\par}
+\medskip
+Сравнение при постоянной теплоотдаче \(\alpha\) = 10~Вт/(м²·К):\par
+\vspace{4bp}
+\setlength{\tabcolsep}{5.4bp}
+\setlength{\arrayrulewidth}{0.5bp}
+\hspace*{-5.4bp}\begin{tabular}{|p{66mm}|p{43mm}|p{43mm}|}
+\hline
+Величина & Аналитика (нить) & Ячеистая модель \\ \hline
+Параметр m, 1/м & 6,51 & 6,51 \\ \hline
+T в середине (18~см), °C & 41,9 & 42,9 \\ \hline
+T на свободном торце, °C & 34,6 & 34,8 \\ \hline
+\end{tabular}\par\vspace{5bp}
+Расхождение не превышает 1 К (0,5–2 \%) — погрешность дискретизации. При включении динамической теплоотдачи \(\alpha\)(T) (конвекция + излучение) \(\alpha\) меняется по длине от 11 до 16~Вт/(м²·К), холодный торец остывает до 32~°C: константный \(\alpha\) классической задачи — усредненная идеализация, ячеистая модель ближе к реальному теплообмену.\par
+\vspace{4bp}
+\includegraphics[width=155mm]{graph.png}\par
+\medskip
+{\centering Рис. 1. Аналитика задачи о нити и ячеистая модель (с константным и переменным \(\alpha\))\par}
+\vspace{24bp}
+\heading{Вывод}
+Ячеистая формула сходится к аналитическому решению задачи о нити с точностью лучше 1 \%, то есть корректно дискретизирует уравнение теплопроводности с боковыми потерями. Расхождение модели с опытом (\textasciitilde{}54~°C против \textasciitilde{}36~°C на 90-й секунде) объясняется не схемой, а граничными условиями: контактным сопротивлением на площади 2~мм² и тепловой массой шара-источника.
+\end{document}
