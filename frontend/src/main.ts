@@ -84,30 +84,35 @@ function start() {
         }
     }
 
-    function playSimulation(duration = Infinity) {
+    function playSimulation(duration = Infinity, singleStep = false) {
         if (simTimer !== null) return;
         const until = time + duration;
-        panel.setRunning(true);
-        panel.setCheckStatus('');
         // WASM работает синхронно. Ограничиваем порцию расчёта и отдаём управление браузеру.
         // При уменьшении ячейки устойчивый шаг уменьшается пропорционально квадрату ребра.
         const initialLimit = Math.min(0.5, 0.5 * (GRID.cellSize / 0.01) ** 2);
+        if (singleStep && initialLimit >= duration) {
+            advance(duration);
+            return;
+        }
+        panel.setRunning(true);
+        panel.setCheckStatus(singleStep ? 'Выполняется шаг…' : '');
         let limit = initialLimit;
         function tick() {
             const start = performance.now();
-            const seconds = Math.min(until - time, limit, STEP_MS * speed / 1000);
+            const seconds = Math.min(until - time, limit, singleStep ? STEP_SEC : STEP_MS * speed / 1000);
             advance(seconds);
             if (simTimer === null) return;
             if (until - time < 1e-9) {
                 pauseSimulation();
-                panel.setCheckStatus(`Проверка завершена. Прошло ${duration} с.`);
+                panel.setCheckStatus(singleStep ? '' : `Проверка завершена. Прошло ${duration} с.`);
                 return;
             }
             const elapsed = Math.max(1, performance.now() - start);
-            limit = Math.min(5, Math.max(Math.min(initialLimit, STEP_SEC), Math.round(seconds * 3000 / elapsed) / 100));
-            simTimer = window.setTimeout(tick, Math.max(0, seconds * 1000 / speed - elapsed));
+            const target = Math.round(seconds * 30 / elapsed * 10000) / 10000;
+            limit = Math.min(5, Math.max(Math.min(initialLimit, STEP_SEC), target));
+            simTimer = window.setTimeout(tick, singleStep ? 0 : Math.max(0, seconds * 1000 / speed - elapsed));
         }
-        simTimer = window.setTimeout(tick, STEP_MS);
+        simTimer = window.setTimeout(tick, singleStep ? 0 : STEP_MS);
     }
 
     const layout = document.createElement('div');
@@ -216,12 +221,15 @@ function start() {
             refreshMarkers();
         },
         onResetView: () => viewer!.resetView(),
-        onStep: () => advance(STEP_SEC),
+        onStep: () => playSimulation(STEP_SEC, true),
         onReset: () => rebuild(),
         onSpeedChange: (value) => { speed = value; },
         onPlay: () => playSimulation(),
         onCheck: playSimulation,
-        onPause: pauseSimulation,
+        onPause: () => {
+            pauseSimulation();
+            panel.setCheckStatus('');
+        },
         onThemeChange: (theme) => {
             viewer?.setTheme(theme);
             education.drawHistory();
