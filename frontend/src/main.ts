@@ -198,7 +198,10 @@ function start() {
         onSpeedChange: (value) => { speed = value; },
         onPlay: playSimulation,
         onPause: pauseSimulation,
-        onThemeChange: (theme) => viewer?.setTheme(theme),
+        onThemeChange: (theme) => {
+            viewer?.setTheme(theme);
+            education.drawHistory();
+        },
     });
 
     const workspace = document.createElement('main');
@@ -246,7 +249,7 @@ function start() {
             time = 0;
             panel.setActiveShape(shape);
             panel.setStopwatch(time);
-            education.update();
+            education.reset();
             panel.setFailed(false);
             panel.setHeatPoints(heatPoints, selectedIds);
             panel.setCheckStatus('Расчёт сброшен.');

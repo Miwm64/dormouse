@@ -74,6 +74,56 @@ export function createEducationPanel() {
         field(changes, 'Источник'),
         field(changes, 'Итого'),
     ];
+    const graph = section('Температура ячейки, °C');
+    const chart = document.createElement('canvas');
+    chart.width = 560;
+    chart.height = 256;
+    chart.setAttribute('aria-label', 'Температура выбранной ячейки по модельному времени');
+    graph.append(chart);
+    const history: { time: number; temp: number }[] = [];
+
+    function drawHistory() {
+        if (!graph.open || !history.length) return;
+        const ctx = chart.getContext('2d')!;
+        const first = history[0];
+        const last = history[history.length - 1];
+        const values = history.map(p => p.temp);
+        const low = Math.min(...values);
+        const high = Math.max(...values);
+        const colors = getComputedStyle(element);
+        ctx.clearRect(0, 0, chart.width, chart.height);
+        ctx.fillStyle = colors.color;
+        ctx.font = '22px system-ui';
+        ctx.textAlign = 'right';
+        ctx.fillText(high.toFixed(2), 90, high === low ? 111 : 26);
+        if (high !== low) ctx.fillText(low.toFixed(2), 90, 202);
+        ctx.fillText(last.time.toFixed(2) + ' с', 552, 244);
+        ctx.textAlign = 'left';
+        if (first.time !== last.time) ctx.fillText(first.time.toFixed(2) + ' с', 104, 244);
+        ctx.strokeStyle = colors.getPropertyValue('--panel-border');
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(100, 8);
+        ctx.lineTo(100, 212);
+        ctx.lineTo(552, 212);
+        ctx.stroke();
+        ctx.strokeStyle = ctx.fillStyle = colors.getPropertyValue('--range-accent');
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        let x = 0, y = 0;
+        for (const sample of history) {
+            x = 104 + 444 * (sample.time - first.time) / (last.time - first.time || 1);
+            y = high === low ? 104 : 194 - 176 * (sample.temp - low) / (high - low);
+            ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(x, y, 6, 0, 2 * Math.PI);
+        ctx.fill();
+    }
+
+    graph.addEventListener('toggle', drawHistory);
+
     const explanation = section('Как меняется температура?', false);
     const formula = document.createElement('p');
     formula.textContent = 'T₂ = T₁ + ΔT. За интервал складываются изменения температуры от соседних ' +
@@ -130,12 +180,17 @@ export function createEducationPanel() {
         max.textContent = temperature(report.maxTemp);
 
         hint.hidden = !!cell;
-        cellInfo.hidden = properties.hidden = changes.hidden = !cell;
+        cellInfo.hidden = properties.hidden = changes.hidden = graph.hidden = !cell;
         explanation.hidden = false;
         if (!cell) {
             hint.textContent = point ? 'Здесь нет ячейки тела.' : 'Нажмите на фигуру или срез, чтобы изучить ячейку.';
             return;
         }
+        const last = history.at(-1);
+        if (last && last.time >= report.time) history.pop();
+        history.push({ time: report.time, temp: cell.temperature - KELVIN });
+        if (history.length > 600) history.shift();
+        drawHistory();
         interval.textContent = `${report.intervalStart.toFixed(2)} – ${report.time.toFixed(2)} с`;
         showChanges(cell.change);
         center.textContent = coordinates(cell.center);
@@ -151,6 +206,7 @@ export function createEducationPanel() {
     }
 
     toggle.addEventListener('click', () => {
+        history.length = 0;
         element.hidden = !element.hidden;
         toggle.classList.toggle('active', !element.hidden);
         toggle.setAttribute('aria-expanded', String(!element.hidden));
@@ -161,7 +217,13 @@ export function createEducationPanel() {
         element,
         toggle,
         update,
+        drawHistory,
+        reset() {
+            history.length = 0;
+            update();
+        },
         selectPoint(value: Point3D | null) {
+            history.length = 0;
             point = value;
             update();
         },
