@@ -25,8 +25,8 @@ ax.plot(x, exact, color="#193953", lw=2.2, label="Аналитическое р�
 ax.plot(x, control, color="#193953", ls="none", marker="o", markersize=5,
         markerfacecolor="white", markevery=3, label="Постоянные коэффициенты")
 ax.plot(x, model, color="#b34220", lw=2.4, linestyle="--", label="Симулятор")
-ax.set(xlim=(-0.4, 39.4), ylim=(77, 101), xticks=[0, 5, 10, 15, 20, 25, 30, 35, 39],
-       yticks=[78, 80, 84, 88, 92, 96, 100])
+ax.set(xlim=(-0.4, 39.4), ylim=(71, 101), xticks=[0, 5, 10, 15, 20, 25, 30, 35, 39],
+       yticks=[72, 76, 80, 84, 88, 92, 96, 100])
 ax.set_xlabel("Расстояние от центра первой ячейки, мм", fontsize=12)
 ax.set_ylabel("Температура, °C", fontsize=12)
 ax.set_axisbelow(True)
