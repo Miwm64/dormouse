@@ -27,6 +27,7 @@ export const MATERIALS = [
     ['nickel', 'Никель'], ['platinum', 'Платина'], ['gold', 'Золото'],
     ['silver', 'Серебро'], ['lead', 'Свинец'], ['magnesium', 'Магний'],
     ['zinc', 'Цинк'], ['glass', 'Стекло'], ['concrete', 'Бетон'], ['granite', 'Гранит'],
+    ['wood', 'Дерево'], ['plastic', 'Пластмасса'],
 ] as const;
 export type MaterialId = (typeof MATERIALS)[number][0];
 

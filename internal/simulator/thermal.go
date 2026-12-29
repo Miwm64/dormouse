@@ -14,6 +14,14 @@ const (
 	gravity                        = 9.81
 )
 
+var failureTemp = map[MaterialID]float64{
+	MaterialNickel: 1728.15, MaterialAluminum: 933.15, MaterialCopper: 1358.15,
+	MaterialIron: 1811.15, MaterialPlatinum: 2041.15, MaterialGold: 1337.15,
+	MaterialSilver: 1235.15, MaterialLead: 600.15, MaterialZinc: 692.15,
+	MaterialMagnesium: 923.15, MaterialGlass: 873.15, MaterialConcrete: 523.15,
+	MaterialGranite: 1023.15, MaterialPlastic: 393.15, MaterialWood: 523.15,
+}
+
 // температуропроводность
 var solidDiffusivity = map[MaterialID][]float64{
 	MaterialNickel: {
@@ -214,13 +222,18 @@ func interpolateCurve(values []float64, spacing, temperature float64) (float64, 
 	return values[lower] + fraction*(values[upper]-values[lower]), true
 }
 
+func solidPropertyAt(values []float64, spacing, temperature float64) (float64, bool) {
+	last := freezingPointKelvin + float64(len(values)-1)*spacing
+	return interpolateCurve(values, spacing, min(temperature, last))
+}
+
 func diffusivityAt(material MaterialID, temperature float64) (float64, bool) {
-	value, ok := interpolateCurve(solidDiffusivity[material], 20, temperature)
+	value, ok := solidPropertyAt(solidDiffusivity[material], 20, temperature)
 	return value * 1e-6, ok
 }
 
 func conductivityAt(material MaterialID, temperature float64) (float64, bool) {
-	return interpolateCurve(solidConductivity[material], 100, temperature)
+	return solidPropertyAt(solidConductivity[material], 100, temperature)
 }
 
 // conductionStepLimit returns interior stability limit in seconds.

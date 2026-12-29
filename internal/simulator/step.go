@@ -133,14 +133,12 @@ func (e *Engine) applySources(fixed []bool) error {
 // returns error if no longer solid
 func (e *Engine) checkSolidTemperatures() error {
 	id := e.physics.MaterialID
-	diff, cond := solidDiffusivity[id], solidConductivity[id]
-	maxMeasured := freezingPointKelvin + float64(min((len(diff)-1)*20, (len(cond)-1)*100))
-	firstDash := min(len(diff)*20, len(cond)*100)
+	limit := failureTemp[id]
 	for i, t := range e.temperatures {
 		if e.solidMask[i] == 0 {
 			continue
 		}
-		if firstDash <= 1500 && t >= freezingPointKelvin+float64(firstDash) {
+		if t >= limit {
 			kind := FailureMelt
 			switch id {
 			case MaterialGlass, MaterialConcrete, MaterialGranite, MaterialPlastic, MaterialWood:
@@ -150,7 +148,7 @@ func (e *Engine) checkSolidTemperatures() error {
 			e.state = MaterialFailed
 			return nil
 		}
-		if !(t >= freezingPointKelvin && t <= maxMeasured) {
+		if !(t >= freezingPointKelvin) {
 			return fmt.Errorf("cell %d: %g K outside measured solid properties for %s", i, t, id)
 		}
 	}
@@ -186,7 +184,7 @@ func (e *Engine) cellRate(i int, t float64) (rate, stableStep float64, err error
 		}
 		hSum += h
 	}
-	
+
 	a, _ := diffusivityAt(e.physics.MaterialID, t)
 	k, _ := conductivityAt(e.physics.MaterialID, t)
 	surfaceWeight := hSum * g.CellSize / k

@@ -6,7 +6,7 @@ type SimulatorResponse<T = void> =
 type SimulatorMaterialId =
     | 'aluminum' | 'copper' | 'iron' | 'nickel' | 'platinum'
     | 'gold' | 'silver' | 'lead' | 'magnesium' | 'zinc'
-    | 'glass' | 'concrete' | 'granite';
+    | 'glass' | 'concrete' | 'granite' | 'wood' | 'plastic';
 
 type SimulatorEnvironmentId = 'air' | 'vacuum';
 
