@@ -1,5 +1,6 @@
 import { SHAPES, type Shape } from '../data/shapes';
 import {
+    GRID, remainingTime, sceneCoordinates,
     T_MIN,
     T_MAX,
     MATERIALS,
@@ -22,23 +23,27 @@ export type Panel = {
     setHeatPoints(points: HeatPoint[], selectedIds: Set<number>): void;
     setPickedPosition(position: Point3D): void;
     setCheckStatus(text: string): void;
-    showDestructionWarning(text: string): void;
+    showDestructionWarning(text: string, melting: boolean): void;
+    closeDraft(): void;
+    setFailed(failed: boolean): void;
     setRunning(running: boolean): void;
     setStopwatch(seconds: number): void;
 };
 
 export function createPanel(options: {
     onShapeChange: (shape: Shape) => void;
+    onInitialChange: (celsius: number) => void;
     onAmbientChange: (celsius: number) => void;
     onPhysicsChange: (materialId: MaterialId, environmentId: EnvironmentId) => void;
     onHeatPointToggle: (id: number) => void;
-    onHeatPointSave: (params: HeatPointParams) => void;
+    onHeatPointSave: (params: HeatPointParams) => boolean;
     onHeatPointRemove: (id: number) => void;
     onPickStart: () => void;
     onPickCancel: () => void;
     onDraftChange: (draft: HeatPointDraft | null) => void;
     onCutChange: (percent: number) => void;
-    onCheck: () => void;
+    onReset: () => void;
+    onStep: () => void;
     onPlay: () => void;
     onPause: () => void;
     onThemeChange: (theme: 'dark' | 'light') => void;
@@ -130,14 +135,15 @@ export function createPanel(options: {
 
     const temperatureLabel = document.createElement('div');
     temperatureLabel.classList.add('slider-label');
-    temperatureLabel.textContent = 'Температура: 800 °C';
+    temperatureLabel.textContent = 'Температура: 100 °C';
 
     const temperatureInput = document.createElement('input');
     temperatureInput.type = 'range';
     temperatureInput.min = String(T_MIN);
     temperatureInput.max = String(T_MAX);
     temperatureInput.step = '1';
-    temperatureInput.value = '800';
+    temperatureInput.value = '100';
+    temperatureInput.setAttribute('aria-label', 'Температура источника');
 
     temperatureBox.append(temperatureLabel, temperatureInput);
 
@@ -147,7 +153,8 @@ export function createPanel(options: {
 
     const radiusLabel = document.createElement('div');
     radiusLabel.classList.add('slider-label');
-    radiusLabel.textContent = 'Размер (радиус): 2 яч.';
+    const radiusText = (r: number) => `Радиус: ${r} яч. (${r * (GRID.cellSize * 100)} см)`;
+    radiusLabel.textContent = radiusText(2);
 
     const radiusInput = document.createElement('input');
     radiusInput.type = 'range';
@@ -156,7 +163,24 @@ export function createPanel(options: {
     radiusInput.step = '0.5';
     radiusInput.value = '2';
 
+    radiusInput.setAttribute('aria-label', 'Радиус');
     radiusBox.append(radiusLabel, radiusInput);
+
+    const durationLabel = document.createElement('label');
+    durationLabel.className = 'slider-label';
+    durationLabel.textContent = 'Время воздействия, с';
+    const durationInput = document.createElement('input');
+    durationInput.className = 'control-button';
+    durationInput.type = 'number';
+    durationInput.min = '0.1';
+    durationInput.step = '0.1';
+    durationInput.required = true;
+    durationInput.value = '30';
+    durationLabel.append(durationInput);
+
+    const pointError = document.createElement('div');
+    pointError.className = 'hint';
+    pointError.setAttribute('role', 'alert');
 
     // кнопка «ткнуть» точку на фигуре и подпись с позицией
     const pickButton = document.createElement('button');
@@ -182,7 +206,7 @@ export function createPanel(options: {
 
     buttonRow.append(saveButton, cancelButton);
 
-    menu.append(menuTitle, temperatureBox, radiusBox, pickButton, positionText, buttonRow);
+    menu.append(menuTitle, temperatureBox, radiusBox, durationLabel, pickButton, positionText, pointError, buttonRow);
     pointsSection.append(pointsTitle, pointList, addButton, menu);
 
 
@@ -203,7 +227,7 @@ export function createPanel(options: {
                 : 'Указать на фигуре';
 
         positionText.textContent = position
-            ? `Позиция: ${position.x.toFixed(1)}, ${position.y.toFixed(1)}, ${position.z.toFixed(1)}`
+            ? `Позиция: ${sceneCoordinates(position)}`
             : 'Точка на фигуре не выбрана';
 
         saveButton.disabled = !position;
@@ -213,6 +237,7 @@ export function createPanel(options: {
                 ? {
                     temperature: Number(temperatureInput.value),
                     radius: Number(radiusInput.value),
+                    duration: durationInput.valueAsNumber,
                     position,
                 }
                 : null,
@@ -225,11 +250,12 @@ export function createPanel(options: {
     });
 
     radiusInput.addEventListener('input', () => {
-        radiusLabel.textContent = `Размер (радиус): ${radiusInput.value} яч.`;
+        radiusLabel.textContent = radiusText(Number(radiusInput.value));
         updateMenu();
     });
 
     addButton.addEventListener('click', () => {
+        pointError.textContent = '';
         menuOpen = true;
         position = null;
         updateMenu();
@@ -243,65 +269,53 @@ export function createPanel(options: {
     });
 
     saveButton.addEventListener('click', () => {
-        if (!position) return;
-        options.onHeatPointSave({
+        if (!position || !durationInput.reportValidity()) return;
+        if (options.onHeatPointSave({
             temperature: Number(temperatureInput.value),
             radius: Number(radiusInput.value),
+            duration: durationInput.valueAsNumber,
             position,
-        });
-
-        // закрываем меню (то же, что в «Отмена»)
-        if (picking) {
-            picking = false;
-            options.onPickCancel();
-        }
-        menuOpen = false;
-        position = null;
-        updateMenu();
+        })) closeDraft();
     });
 
-    cancelButton.addEventListener('click', () => {
-        if (picking) {
-            picking = false;
-            options.onPickCancel();
-        }
+    function closeDraft() {
+        if (picking) options.onPickCancel();
+        picking = false;
         menuOpen = false;
         position = null;
+        pointError.textContent = '';
         updateMenu();
-    });
+    }
+    cancelButton.addEventListener('click', closeDraft);
 
-    //температура окружающего фвоздуха
     const ambientSection = document.createElement('section');
     ambientSection.classList.add('ambient-section');
 
+    function temperatureSlider(title: string, onChange: (value: number) => void) {
+        const box = document.createElement('label');
+        box.className = 'slider';
+        const label = document.createElement('span');
+        label.className = 'slider-label';
+        const input = document.createElement('input');
+        input.type = 'range';
+        input.min = String(T_MIN);
+        input.max = String(T_MAX);
+        input.value = '20';
+        input.setAttribute('aria-label', title);
+        const update = () => label.textContent = `${title}: ${input.value} °C`;
+        update();
+        input.addEventListener('input', update);
+        input.addEventListener('change', () => onChange(input.valueAsNumber));
+        box.append(label, input);
+        return box;
+    }
+
     const ambientTitle = document.createElement('h3');
-    ambientTitle.textContent = 'Окружающий воздух';
+    ambientTitle.textContent = 'Температуры';
+    ambientSection.append(ambientTitle,
+        temperatureSlider('Тело в начале опыта', options.onInitialChange),
+        temperatureSlider('Окружающая среда', options.onAmbientChange));
 
-    const ambientBox = document.createElement('div');
-    ambientBox.classList.add('slider');
-
-    const ambientLabel = document.createElement('div');
-    ambientLabel.classList.add('slider-label');
-    ambientLabel.textContent = 'Температура: 20 °C';
-
-    const ambientInput = document.createElement('input');
-    ambientInput.type = 'range';
-    ambientInput.min = String(T_MIN);
-    ambientInput.max = String(T_MAX);
-    ambientInput.step = '1';
-    ambientInput.value = '20';
-
-    ambientInput.addEventListener('input', () => {
-        ambientLabel.textContent = `Температура: ${ambientInput.value} °C`;
-    });
-
-    // бек пересобираем только когда ползунок отпустили
-    ambientInput.addEventListener('change', () => {
-        options.onAmbientChange(Number(ambientInput.value));
-    });
-
-    ambientBox.append(ambientLabel, ambientInput);
-    ambientSection.append(ambientTitle, ambientBox);
     // Материал и окружающая среда (значения соответствуют Simulator API).
     const physicsSection = document.createElement('section');
     physicsSection.classList.add('physics-section');
@@ -390,27 +404,25 @@ export function createPanel(options: {
     cutBox.append(cutLabel, cutInput);
     cutSection.append(cutTitle, cutBox);
 
-    // проверка
+    function button(label: string, action: () => void) {
+        const element = document.createElement('button');
+        element.textContent = label;
+        element.className = 'control-button';
+        element.addEventListener('click', action);
+        return element;
+    }
+
     const checkSection = document.createElement('section');
-    checkSection.style.marginTop = '20px';
-
-    const playButton = document.createElement('button');
-    playButton.textContent = 'Пуск';
-    playButton.classList.add('control-button');
-    playButton.addEventListener('click', () => options.onPlay());
-
-    const pauseButton = document.createElement('button');
-    pauseButton.textContent = 'Пауза';
-    pauseButton.classList.add('control-button');
+    const playButton = button('Пуск', options.onPlay);
+    const pauseButton = button('Пауза', options.onPause);
     pauseButton.disabled = true;
-    pauseButton.addEventListener('click', () => options.onPause());
-
-    const checkButton = document.createElement('button');
-    checkButton.textContent = 'Проверить';
-    checkButton.classList.add('control-button');
-    checkButton.style.width = '100%';
-    checkButton.style.textAlign = 'center';
-    checkButton.addEventListener('click', () => options.onCheck());
+    const stepButton = button('Шаг', options.onStep);
+    stepButton.title = 'Продвинуть модель на 0,1 с';
+    const resetButton = button('Сброс', options.onReset);
+    const stepControls = document.createElement('div');
+    stepControls.className = 'button-row';
+    stepControls.append(stepButton, resetButton);
+    let failed = false;
 
     const stopwatchSection = document.createElement('div');
     stopwatchSection.style.margin = '10px 0';
@@ -462,7 +474,7 @@ export function createPanel(options: {
     });
     document.body.append(warningOverlay);
 
-    checkSection.append(checkButton, checkStatus);
+    checkSection.append(stepControls, checkStatus);
 
     // сборка
     element.append(pointsSection, ambientSection, physicsSection, shapeSection, cutSection, checkSection);
@@ -531,7 +543,17 @@ export function createPanel(options: {
         if (shouldExpand) applyPanelWidth(savedPanelWidth);
     });
 
+    let time = 0;
+    const counters = new Map<HeatPoint, HTMLElement>();
+    function updateCounters() {
+        for (const [point, counter] of counters) {
+            const left = remainingTime(point, time);
+            counter.textContent = left > 1e-9 ? `Осталось ${left.toFixed(1)} с` : 'Завершён';
+        }
+    }
+
     return {
+        closeDraft,
         element,
         topbar,
         toggleButton,
@@ -542,6 +564,7 @@ export function createPanel(options: {
         },
 
         setHeatPoints(points, selectedIds) {
+            counters.clear();
             pointList.replaceChildren();
 
             if (points.length === 0) {
@@ -554,13 +577,18 @@ export function createPanel(options: {
                 row.classList.add('button-row');
 
                 const button = document.createElement('button');
-                button.textContent = `${point.name}: ${point.temperature} °C, радиус ${point.radius}`;
+                button.textContent = `${point.name}: ${point.temperature} °C, R = ${point.radius * (GRID.cellSize * 100)} см`;
+                button.title = `${sceneCoordinates(point.position)}, ${point.duration} с`;
+                const counter = document.createElement('small');
+                counters.set(point, counter);
+                button.append(counter);
                 button.classList.add('control-button');
                 button.classList.toggle('active', selectedIds.has(point.id));
                 button.addEventListener('click', () => options.onHeatPointToggle(point.id));
 
                 const removeButton = document.createElement('button');
                 removeButton.textContent = '✕';
+                removeButton.disabled = failed;
                 removeButton.title = 'Удалить точку';
                 removeButton.classList.add('control-button');
                 removeButton.style.flex = '0 0 auto';
@@ -569,6 +597,7 @@ export function createPanel(options: {
                 row.append(button, removeButton);
                 pointList.append(row);
             }
+            updateCounters();
         },
 
         setPickedPosition(picked) {
@@ -579,24 +608,35 @@ export function createPanel(options: {
 
         setCheckStatus(text) {
             checkStatus.textContent = text;
+            pointError.textContent = menuOpen && text.startsWith('Ошибка') ? text : '';
         },
 
-        showDestructionWarning(text) {
+        showDestructionWarning(text, melting) {
+            warningTitle.textContent = melting ? 'Плавление материала' : 'Разрушение материала';
             warningText.textContent = text;
             warningOverlay.style.display = 'flex';
             warningClose.focus();
         },
 
         setStopwatch(seconds) {
-            const safe = Math.max(0, Number.isFinite(seconds) ? seconds : 0);
-            const minutes = Math.floor(safe / 60);
-            const wholeSeconds = Math.floor(safe % 60);
-            const tenths = Math.floor((safe % 1) * 10);
-            stopwatchValue.textContent = `${String(minutes).padStart(2, '0')}:${String(wholeSeconds).padStart(2, '0')}.${tenths}`;
+            time = seconds;
+            updateCounters();
+            const ticks = Math.round(seconds * 10);
+            const parts = [Math.floor(ticks / 600) % 60, Math.floor(ticks / 10) % 60];
+            if (ticks >= 36000) parts.unshift(Math.floor(ticks / 36000));
+            stopwatchValue.textContent = parts.map(n => String(n).padStart(2, '0')).join(':') + '.' + ticks % 10;
+        },
+
+        setFailed(value) {
+            failed = value;
+            addButton.disabled = value;
+            playButton.disabled = value;
+            stepButton.disabled = value;
         },
 
         setRunning(running) {
-            playButton.disabled = running;
+            playButton.disabled = running || failed;
+            stepButton.disabled = running || failed;
             pauseButton.disabled = !running;
             playButton.classList.toggle('active', running);
         },

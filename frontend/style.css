@@ -575,3 +575,14 @@ canvas {
     padding: 12px;
   }
 }
+.point-menu input[type="number"] {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 5px;
+}
+
+.point-list small {
+  display: block;
+  margin-top: 4px;
+}
