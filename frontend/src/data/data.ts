@@ -168,6 +168,29 @@ export function removeHeatPoint(pointId: number): void {
     backendIds.delete(pointId);
 }
 
+/**
+ * Температура в точке сцены.
+ * position — в ячееках
+ * Возвращает °C или null, если точка вне сетки / сцена не готова.
+ */
+export function getTemperatureAt(position: Point3D): number | null {
+    // Ячейки → метры
+    const meters = {
+        x: position.x * GRID.cellSize,
+        y: position.y * GRID.cellSize,
+        z: position.z * GRID.cellSize,
+    };
+    const result = unwrap(Sim.getPoint(meters)) as {
+        ok: boolean;
+        temperature: number; // K
+    };
+
+    // false = нет данных / вне сетки
+    if (!result.ok) return null;
+
+    return result.temperature - KELVIN; // K → °C
+}
+
 // ---------- Температуры -> байты для текстуры ----------
 
 // Клетки вне фигуры хранят температуру среды, а поверхность проходит по границе.

@@ -3,6 +3,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { makePaletteTexture } from './ui/palette';
 import { makeGeometry, isInside, type Shape } from './data/shapes';
 import type { GridData, Point3D } from './data/data';
+import { getTemperatureAt } from './data/data';
 import { MAX_MARKERS, figureVertex, figureFragment, capVertex, capFragment } from './shaders';
 
 export type Marker = {
@@ -60,7 +61,7 @@ export function createViewer(container: HTMLElement): Viewer {
     for (const material of gridMaterialsForFade) {
         material.transparent = true;
         material.depthWrite = false;
-        material.onBeforeCompile = (shader) => {
+        material.onBeforeCompile = (shader: Parameters<THREE.Material['onBeforeCompile']>[0]) => {
             shader.uniforms.uGridFadeStart = gridFadeUniforms.uGridFadeStart;
             shader.uniforms.uGridFadeEnd = gridFadeUniforms.uGridFadeEnd;
             shader.vertexShader = shader.vertexShader.replace(
@@ -90,6 +91,8 @@ export function createViewer(container: HTMLElement): Viewer {
 
     const renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    // нужно, чтобы линии рёбер обрезались вместе со срезом фигуры
+    renderer.localClippingEnabled = true;
     container.appendChild(renderer.domElement);
 
     const controls = new OrbitControls(camera, renderer.domElement);
@@ -131,10 +134,25 @@ export function createViewer(container: HTMLElement): Viewer {
         uniforms,
         vertexShader: figureVertex,
         fragmentShader: figureFragment,
+        // отодвигаем грани чуть назад, чтобы линии рёбер не мерцали (z-fighting)
+        polygonOffset: true,
+        polygonOffsetFactor: 1,
+        polygonOffsetUnits: 1,
     });
 
     const figure = new THREE.Mesh(new THREE.BufferGeometry(), material);
     scene.add(figure);
+
+    // Линии рёбер. Плоскость обрезает всё, что выше среза (оставляем y <= constant).
+    const cutPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 1);
+    const edgeMaterial = new THREE.LineBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.5,
+        clippingPlanes: [cutPlane],
+    });
+    const edges = new THREE.LineSegments(new THREE.BufferGeometry(), edgeMaterial);
+    scene.add(edges);
 
     // Плоскость среза
     const capMaterial = new THREE.ShaderMaterial({
@@ -171,6 +189,7 @@ export function createViewer(container: HTMLElement): Viewer {
     function placeCap() {
         cap.visible = cutFraction < 1;
         cap.position.set(gridSize.x / 2, cutFraction * gridSize.y, gridSize.z / 2);
+        cutPlane.constant = cutFraction * gridSize.y;
         if (cap.visible) updateCapMask();
     }
 
@@ -179,6 +198,76 @@ export function createViewer(container: HTMLElement): Viewer {
     let pickCallback: ((point: Point3D) => void) | null = null;
     let downX = 0;
     let downY = 0;
+
+    // --- температура при наведении ---
+    const tooltip = document.createElement('div');
+    tooltip.style.cssText = `
+        position: fixed;
+        pointer-events: none;
+        padding: 4px 8px;
+        border-radius: 4px;
+        background: rgba(0,0,0,0.75);
+        color: #fff;
+        font: 12px/1.3 system-ui, sans-serif;
+        z-index: 20;
+        display: none;
+        white-space: nowrap;
+    `;
+    document.body.appendChild(tooltip);
+
+    let lastHoverMs = 0;
+    let hoverClientX = 0;
+    let hoverClientY = 0;
+    let hoverActive = false;
+
+    // Общий raycast для клика и hover
+    function hitAt(clientX: number, clientY: number): THREE.Intersection | undefined {
+        const rect = renderer.domElement.getBoundingClientRect();
+        pointer.set(
+            ((clientX - rect.left) / rect.width) * 2 - 1,
+            -((clientY - rect.top) / rect.height) * 2 + 1,
+        );
+        raycaster.setFromCamera(pointer, camera);
+
+        const cutY = cutFraction * gridSize.y;
+        return raycaster
+            .intersectObjects(cap.visible ? [figure, cap] : [figure])
+            .find((h) =>
+                h.object === cap
+                    ? isInsideFigure(h.point.x, cutY, h.point.z)
+                    : h.point.y <= cutY + 1e-6,
+            );
+    }
+
+    function refreshHoverTemp() {
+        if (pickCallback || !hoverActive) {
+            tooltip.style.display = 'none';
+            return;
+        }
+
+        const hit = hitAt(hoverClientX, hoverClientY);
+        if (!hit) {
+            tooltip.style.display = 'none';
+            hoverActive = false;
+            return;
+        }
+
+        const cutY = cutFraction * gridSize.y;
+        const point: Point3D = hit.object === cap
+            ? { x: hit.point.x, y: cutY, z: hit.point.z }
+            : { x: hit.point.x, y: hit.point.y, z: hit.point.z };
+
+        const temp = getTemperatureAt(point);
+        if (temp == null) {
+            tooltip.style.display = 'none';
+            return;
+        }
+
+        tooltip.textContent = `${temp.toFixed(1)} °C`;
+        tooltip.style.display = 'block';
+        tooltip.style.left = `${hoverClientX + 12}px`;
+        tooltip.style.top = `${hoverClientY + 12}px`;
+    }
 
     renderer.domElement.addEventListener('pointerdown', (event) => {
         downX = event.clientX;
@@ -190,20 +279,7 @@ export function createViewer(container: HTMLElement): Viewer {
         // если мышь заметно сдвинули, это было вращение камеры, а не клик
         if (Math.hypot(event.clientX - downX, event.clientY - downY) > 5) return;
 
-        const rect = renderer.domElement.getBoundingClientRect();
-        pointer.set(
-            ((event.clientX - rect.left) / rect.width) * 2 - 1,
-            -((event.clientY - rect.top) / rect.height) * 2 + 1,
-        );
-        raycaster.setFromCamera(pointer, camera);
-
-        // Что можно «ткнуть»
-        const cutY = cutFraction * gridSize.y;
-        const hit = raycaster
-            .intersectObjects(cap.visible ? [figure, cap] : [figure])
-            .find((h) =>
-                h.object === cap ? isInsideFigure(h.point.x, cutY, h.point.z) : h.point.y <= cutY + 1e-6,
-            );
+        const hit = hitAt(event.clientX, event.clientY);
         if (!hit) return; // кликнули мимо фигуры: ждём дальше
 
         const callback = pickCallback;
@@ -211,6 +287,27 @@ export function createViewer(container: HTMLElement): Viewer {
         // фигура стоит так, что её «коробка» это 0..lengthX и т.д.,
         // поэтому мировые координаты совпадают с номерами ячеек
         callback({ x: hit.point.x, y: hit.point.y, z: hit.point.z });
+    });
+
+    renderer.domElement.addEventListener('pointermove', (event) => {
+        if (pickCallback) {
+            hoverActive = false;
+            tooltip.style.display = 'none';
+            return;
+        }
+
+        hoverClientX = event.clientX;
+        hoverClientY = event.clientY;
+
+        const hit = hitAt(event.clientX, event.clientY);
+        hoverActive = !!hit;
+        lastHoverMs = performance.now();
+        refreshHoverTemp();
+    });
+
+    renderer.domElement.addEventListener('pointerleave', () => {
+        hoverActive = false;
+        tooltip.style.display = 'none';
     });
 
     function stopPicking() {
@@ -245,12 +342,26 @@ export function createViewer(container: HTMLElement): Viewer {
             gridMaterials[1].needsUpdate = true;
         }
 
+        // линии рёбер: светлые на тёмном фоне, тёмные на светлом
+        edgeMaterial.color.set(dark ? 0xffffff : 0x1a2433);
+        edgeMaterial.opacity = dark ? 0.5 : 0.7;
+
         renderer.render(scene, camera);
     }
 
     function animate() {
         requestAnimationFrame(animate);
         controls.update();
+
+        // температура обновляется и без движения мыши (шаги симуляции)
+        if (hoverActive && !pickCallback) {
+            const now = performance.now();
+            if (now - lastHoverMs >= 40) {
+                lastHoverMs = now;
+                refreshHoverTemp();
+            }
+        }
+
         renderer.render(scene, camera);
     }
     animate();
@@ -275,7 +386,6 @@ export function createViewer(container: HTMLElement): Viewer {
             gridSize = { x: lengthX, y: lengthY, z: lengthZ };
 
             // Сетка лежит под основанием фигуры и масштабируется под её габариты.
-            const gridLength = Math.max(lengthX, lengthZ);
             // Дистанция затухания масштабируется вместе с размером модели.
             const sceneScale = Math.max(lengthX, lengthY, lengthZ);
             gridFadeUniforms.uGridFadeStart.value = Math.max(1, sceneScale * 1.5);
@@ -293,6 +403,12 @@ export function createViewer(container: HTMLElement): Viewer {
             figure.geometry = makeGeometry(shape, lengthX, lengthY, lengthZ);
             figure.position.set(lengthX / 2, lengthY / 2, lengthZ / 2);
             controls.target.set(lengthX / 2, lengthY / 2, lengthZ / 2);
+
+            // рёбра по резким переломам геометрии (порог угла 30°)
+            edges.geometry.dispose();
+            edges.geometry = new THREE.EdgesGeometry(figure.geometry, 30);
+            edges.position.copy(figure.position);
+            cutPlane.constant = cutFraction * lengthY;
 
             if (!cameraPlaced) { //чтоб не "скакала" камера
                 const size = Math.max(lengthX, lengthY, lengthZ);
@@ -331,6 +447,8 @@ export function createViewer(container: HTMLElement): Viewer {
 
         startPicking(onPick) {
             pickCallback = onPick;
+            hoverActive = false;
+            tooltip.style.display = 'none';
             renderer.domElement.style.cursor = 'crosshair';
         },
 
