@@ -1,6 +1,6 @@
 import { DIMENSIONS, makeGrid, makeMask, SHAPES, type Shape } from '../data/shapes';
 import {
-    GRID, remainingTime, sceneCoordinates,
+    GRID, remainingTime, sceneCoordinates, solidCellCount,
     T_MIN,
     T_MAX,
     MATERIALS,
@@ -405,7 +405,7 @@ export function createPanel(options: {
         button.classList.add('control-button');
         button.addEventListener('click', () => {
             if (id === activeShape) return;
-            options.onGeometryChange(id, makeGrid(dimensions(id), saved.get(id)?.resolution ?? resolution));
+            applyGeometry(id, makeGrid(dimensions(id), saved.get(id)?.resolution ?? resolution));
         });
         shapeList.appendChild(button);
         buttons.set(id, button);
@@ -437,11 +437,29 @@ export function createPanel(options: {
     }
 
     geometry.append(fields);
-    const count = numberField(geometry, 'Дискретизация', resolution, 4, 1);
-    count.max = '40';
+    const count = numberField(geometry, 'Дискретизация', resolution, 1, 1);
     const help = document.createElement('div');
     help.className = 'hint';
-    help.textContent = 'От 4 до 40 ячеек вдоль самой длинной стороны. Чем мельче сетка, тем дольше расчёт.';
+    help.textContent = 'Число ячеек вдоль самой длинной стороны. Чем мельче сетка, тем дольше расчёт.';
+
+    function applyGeometry(shape: Shape, grid: SimulatorGridSpec) {
+        const { lengthX, lengthY, lengthZ } = grid;
+        const axes = [lengthX, lengthY, lengthZ];
+        const warnings = [];
+        if (Math.max(...axes) < 4 || Math.min(...axes) === 1) {
+            warnings.push('Грубая сетка может исказить форму тела и распределение температуры.');
+        }
+        if (Math.max(...axes) > 40) {
+            warnings.push('Высокая дискретизация требует больше памяти. Расчёт может замедлиться или привести к зависанию вкладки.');
+        }
+        if (warnings.length) {
+            const total = (lengthX * lengthY * lengthZ).toLocaleString('ru-RU');
+            const message = `Сетка ${axes.join(' × ')}. Всего ячеек — ${total}.\n\n${warnings.join('\n')}\n\nПрименить сетку?`;
+            if (!window.confirm(message)) return false;
+        }
+        return options.onGeometryChange(shape, grid);
+    }
+
     const gridLabel = document.createElement('div');
     gridLabel.className = 'hint grid-info';
     const apply = document.createElement('button');
@@ -453,25 +471,28 @@ export function createPanel(options: {
     let sizeInputs: HTMLInputElement[] = [];
     function previewGrid() {
         apply.disabled = true;
-        if (!geometry.checkValidity()) {
-            gridLabel.textContent = 'Укажите размеры от 2 см и целое число ячеек от 4 до 40.';
+        if (!geometry.checkValidity() || !Number.isSafeInteger(count.valueAsNumber)) {
+            gridLabel.textContent = 'Укажите размеры от 2 см и положительное целое число ячеек.';
             return;
         }
         const sizes = sizeInputs.map(input => input.valueAsNumber);
         const grid = makeGrid(sizes, count.valueAsNumber);
         const { lengthX, lengthY, lengthZ, cellSize } = grid;
         const axes = [lengthX, lengthY, lengthZ];
-        if (Math.min(...axes) < 2) {
-            gridLabel.textContent = 'Увеличьте дискретизацию или размер короткой стороны. По каждой оси нужно хотя бы две ячейки.';
-            return;
+        const total = lengthX * lengthY * lengthZ;
+        const unchanged = resolution === count.valueAsNumber && dimensions(activeShape).every((n, i) => n === sizes[i]);
+        // При вводе большой сетки не выделяем память под её маску до подтверждения.
+        let solid: number | undefined;
+        if (unchanged) solid = solidCellCount();
+        else if (activeShape === 'cube') solid = total;
+        else if (total <= 40 ** 3) {
+            solid = makeMask(activeShape, lengthX, lengthY, lengthZ).reduce((sum, cell) => sum + cell, 0);
         }
-        const mask = makeMask(activeShape, lengthX, lengthY, lengthZ);
-        const solid = mask.reduce((sum, cell) => sum + cell, 0);
-        const cm = (n: number) => Number((cellSize * 100 * n).toFixed(3));
-        gridLabel.textContent = `Сетка: ${axes.join(' × ')} = ${mask.length} яч. В теле: ${solid}.\n` +
+        const body = solid === undefined ? '' : ` В теле: ${solid}.`;
+        const cm = (n: number) => Number((cellSize * 100 * n).toPrecision(5));
+        gridLabel.textContent = `Сетка: ${axes.join(' × ')} = ${total} яч.${body}\n` +
             `Ребро ячейки: ${cm(1)} см.\nРазмеры по сетке (X × Y × Z): ${axes.map(cm).join(' × ')} см.`;
-        apply.disabled = !solid || (resolution === count.valueAsNumber &&
-            dimensions(activeShape).every((n, i) => n === sizes[i]));
+        apply.disabled = unchanged;
         return { sizes, grid };
     }
 
@@ -479,7 +500,7 @@ export function createPanel(options: {
     geometry.addEventListener('submit', (event) => {
         event.preventDefault();
         const preview = previewGrid();
-        if (!preview || apply.disabled || !options.onGeometryChange(activeShape, preview.grid)) return;
+        if (!preview || apply.disabled || !applyGeometry(activeShape, preview.grid)) return;
         resolution = count.valueAsNumber;
         saved.set(activeShape, { sizes: preview.sizes, resolution });
         previewGrid();
@@ -730,7 +751,7 @@ export function createPanel(options: {
                 previewGrid();
             }
             updateCut();
-            radiusInput.max = String(Math.max(GRID.lengthX, GRID.lengthY, GRID.lengthZ) / 2);
+            radiusInput.max = String(Math.max(1, Math.max(GRID.lengthX, GRID.lengthY, GRID.lengthZ) / 2));
             radiusLabel.textContent = radiusText(radiusInput.valueAsNumber);
             for (const [id, button] of buttons) {
                 button.classList.toggle('active', id === shape);

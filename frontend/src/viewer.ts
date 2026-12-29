@@ -14,6 +14,7 @@ export type Marker = {
 };
 
 export type Viewer = {
+    maxTextureSize: number;
     showShape(shape: Shape, data: GridData): void;
 
     updateTemperatures(bytes: Uint8Array): void;
@@ -401,7 +402,9 @@ export function createViewer(container: HTMLElement, onProbeChange: (point: Poin
     }
     animate();
 
+    const gl = renderer.getContext();
     return {
+        maxTextureSize: gl.getParameter(WebGL2RenderingContext.MAX_3D_TEXTURE_SIZE),
         showShape(shape, { lengthX, lengthY, lengthZ, bytes }) {
             selectProbe(null);
             texture?.dispose();
@@ -427,6 +430,8 @@ export function createViewer(container: HTMLElement, onProbeChange: (point: Poin
             const sceneScale = Math.max(lengthX, lengthY, lengthZ);
             gridFadeUniforms.uGridFadeStart.value = Math.max(1, sceneScale * 1.5);
             gridFadeUniforms.uGridFadeEnd.value = Math.max(2, sceneScale * 4);
+            camera.far = Math.max(1000, sceneScale * 50);
+            camera.updateProjectionMatrix();
             gridHelper.scale.set(10 * sceneScale, 1, 10 * sceneScale);
             gridHelper.position.set(lengthX / 2, -0.02, lengthZ / 2);
 

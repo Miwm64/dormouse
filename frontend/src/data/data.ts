@@ -83,6 +83,11 @@ export function sceneCoordinates(point: Point3D): string {
 
 // Геометрия не меняется между шагами расчёта.
 let mask: Uint8Array;
+
+export function solidCellCount(): number {
+    return mask.reduce((sum, cell) => sum + cell, 0);
+}
+
 let temperatures: number[];
 const backendIds = new Map<number, number>();
 

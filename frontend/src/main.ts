@@ -19,7 +19,7 @@ import {
     type MaterialId,
     type EnvironmentId,
 } from './data/data';
-import type { Shape } from './data/shapes';
+import { makeMask, type Shape } from './data/shapes';
 
 const STEP_MS = 100;  // интервал обновления при обычной скорости
 const STEP_SEC = 0.1; // на сколько секунд модели продвигаем за шаг
@@ -123,6 +123,21 @@ function start() {
 
     const panel = createPanel({
         onGeometryChange: (shape, grid) => {
+            const { lengthX, lengthY, lengthZ } = grid;
+            if (Math.max(lengthX, lengthY, lengthZ) > viewer!.maxTextureSize) {
+                window.alert(`WebGL поддерживает на этом устройстве до ${viewer!.maxTextureSize} ячеек по одной оси.`);
+                return false;
+            }
+            // В WASM одновременно нужны два поля температур и изменений, три скорости и две маски.
+            const bytesPerCell = (2 * (1 + 4) + 3) * 8 + 2;
+            if (lengthX * lengthY * lengthZ * bytesPerCell >= 2 ** 32) {
+                window.alert('Массивы расчёта для этой сетки превышают адресное пространство WebAssembly (4 ГиБ).');
+                return false;
+            }
+            if (Math.min(lengthX, lengthY, lengthZ) === 1 && !makeMask(shape, lengthX, lengthY, lengthZ).some(Boolean)) {
+                window.alert('Ни один центр ячейки не попадает в тело. Увеличьте дискретизацию или измените размеры.');
+                return false;
+            }
             const points = shape === currentShape ? remapHeatPoints(heatPoints, shape, grid) : [];
             const removed = heatPoints.filter(old => !points.some(p => p.id === old.id));
             if (removed.length || draft) {

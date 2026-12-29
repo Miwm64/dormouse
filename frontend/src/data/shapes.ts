@@ -25,10 +25,11 @@ export const DIMENSIONS: Record<Shape, string[]> = {
 export function makeGrid(sizesCm: number[], resolution: number): SimulatorGridSpec {
     const [x, y = x, z = x] = sizesCm;
     const edge = Math.max(x, y, z) / resolution;
+    const cells = (cm: number) => Math.max(1, Math.round(cm / edge));
     return {
-        lengthX: Math.round(x / edge),
-        lengthY: Math.round(y / edge),
-        lengthZ: Math.round(z / edge),
+        lengthX: cells(x),
+        lengthY: cells(y),
+        lengthZ: cells(z),
         cellSize: edge / 100,
     };
 }
