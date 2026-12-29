@@ -182,19 +182,34 @@ canvas {
 }
 
 .side-panel {
-  flex: 0 0 var(--panel-width);
+  position: relative;
+  flex: 0 0 min(var(--panel-width), 65vw);
   min-width: 0;
-  box-sizing: border-box;
-  padding: 16px;
-  overflow-y: auto;
   background: var(--panel-bg);
-  border-left: 1px solid var(--panel-border);
   color: var(--text);
   transition: margin-right 0.3s ease;
 }
 
+.panel-content {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 16px;
+  overflow-y: auto;
+  border-left: 1px solid var(--panel-border);
+}
+
+.side-panel.resizing {
+  transition: none;
+  user-select: none;
+}
+
 .side-panel.collapsed {
-  margin-right: calc(var(--panel-width) * -1);
+  margin-right: calc(-1 * min(var(--panel-width), 65vw));
+}
+
+.side-panel.collapsed .panel-resize-handle {
+  pointer-events: none;
 }
 
 .panel-heading {
@@ -319,9 +334,9 @@ canvas {
   position: absolute;
   top: 0;
   bottom: 0;
-  left: 0;
+  left: -6px;
   z-index: 10;
-  width: 10px;
+  width: 12px;
   cursor: col-resize;
   touch-action: none;
 }
@@ -331,7 +346,7 @@ canvas {
   position: absolute;
   top: 0;
   bottom: 0;
-  left: 2px;
+  left: 5px;
   width: 2px;
   background: var(--range-accent);
   opacity: 0;
@@ -339,7 +354,7 @@ canvas {
 }
 
 .panel-resize-handle:hover::after,
-.panel-resize-handle:active::after {
+.resizing .panel-resize-handle::after {
   opacity: 0.65;
 }
 
@@ -436,14 +451,7 @@ canvas {
 }
 
 /* ---------- Структура и оформление правой панели ---------- */
-.side-panel {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-}
-
-.side-panel>.panel-heading {
+.panel-content>.panel-heading {
   position: sticky;
   top: -16px;
   z-index: 2;
@@ -563,13 +571,11 @@ canvas {
     --panel-width: min(42vw, 320px);
   }
 
-  .side-panel {
-    flex-basis: var(--panel-width);
-    min-width: 0;
+  .panel-content {
     padding: 12px;
   }
 
-  .side-panel>.panel-heading {
+  .panel-content>.panel-heading {
     top: -12px;
     margin: -12px -12px 4px;
     padding: 12px;

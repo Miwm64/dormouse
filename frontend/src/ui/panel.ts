@@ -122,7 +122,9 @@ export function createPanel(options: {
     updateThemeButton();
 
     headingRow.append(heading, themeButton);
-    element.append(headingRow);
+    const content = document.createElement('div');
+    content.className = 'panel-content';
+    content.append(headingRow);
 
     //сохранённые точки нагрева
     const pointsSection = document.createElement('section');
@@ -606,70 +608,45 @@ export function createPanel(options: {
     checkSection.append(speedLabel, stepControls, duration, checkButton, checkStatus);
 
     // сборка
-    element.append(pointsSection, ambientSection, physicsSection, shapeSection, cutSection, checkSection, display);
+    content.append(pointsSection, ambientSection, physicsSection, shapeSection, cutSection, checkSection, display);
 
     const resizeHandle = document.createElement('div');
     resizeHandle.classList.add('panel-resize-handle');
     resizeHandle.setAttribute('role', 'separator');
     resizeHandle.setAttribute('aria-orientation', 'vertical');
     resizeHandle.setAttribute('aria-label', 'Изменить ширину панели');
-    element.prepend(resizeHandle);
+    // Прокручивается только содержимое. Разделитель всегда доступен по всей высоте.
+    element.append(resizeHandle, content);
 
-    let savedPanelWidth = window.innerWidth <= 760
-        ? Math.min(window.innerWidth * 0.42, 320)
-        : Math.max(window.innerWidth * 0.2, 220);
     let resizeStartX = 0;
     let resizeStartWidth = 0;
-    let isResizing = false;
-
-    const applyPanelWidth = (width: number) => {
-        savedPanelWidth = Math.min(
-            Math.max(width, 180),
-            Math.max(220, window.innerWidth * 0.65),
-        );
-        element.style.setProperty('--panel-width', `${savedPanelWidth}px`);
-        element.style.flexBasis = `${savedPanelWidth}px`;
-    };
-
     resizeHandle.addEventListener('pointerdown', (event) => {
-        if (event.button !== 0) return;
+        if (event.button !== 0 || !event.isPrimary) return;
         event.preventDefault();
-        isResizing = true;
+        resizeHandle.setPointerCapture(event.pointerId);
         resizeStartX = event.clientX;
         resizeStartWidth = element.getBoundingClientRect().width;
-        document.body.style.cursor = 'col-resize';
-        document.body.style.userSelect = 'none';
+        element.classList.add('resizing');
     });
 
-    window.addEventListener('pointermove', (event) => {
-        if (!isResizing) return;
-        event.preventDefault();
+    resizeHandle.addEventListener('pointermove', (event) => {
+        if (!resizeHandle.hasPointerCapture(event.pointerId)) return;
         const width = resizeStartWidth + resizeStartX - event.clientX;
-        if (width <= 90) {
-            element.classList.add('collapsed');
-            return;
-        }
-        element.classList.remove('collapsed');
-        applyPanelWidth(width);
+        element.classList.toggle('collapsed', width <= 90);
+        const bounded = Math.min(Math.max(width, 180), window.innerWidth * 0.65);
+        element.style.setProperty('--panel-width', `${width <= 90 ? resizeStartWidth : bounded}px`);
     });
 
-    const stopResizing = () => {
-        if (!isResizing) return;
-        isResizing = false;
-        document.body.style.cursor = '';
-        document.body.style.userSelect = '';
-    };
-    window.addEventListener('pointerup', stopResizing);
-    window.addEventListener('pointercancel', stopResizing);
+    resizeHandle.addEventListener('lostpointercapture', () => {
+        element.classList.remove('resizing');
+    });
 
     const toggleButton = document.createElement('button');
     toggleButton.classList.add('panel-toggle');
     toggleButton.textContent = '☰';
     toggleButton.title = 'Показать / скрыть панель';
     toggleButton.addEventListener('click', () => {
-        const shouldExpand = element.classList.contains('collapsed');
-        element.classList.toggle('collapsed', !shouldExpand);
-        if (shouldExpand) applyPanelWidth(savedPanelWidth);
+        element.classList.toggle('collapsed');
     });
 
     let time = 0;
