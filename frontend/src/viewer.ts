@@ -3,7 +3,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { makePaletteTexture } from './ui/palette';
 import { makeGeometry, isInside, type Shape } from './data/shapes';
 import type { GridData, Point3D } from './data/data';
-import { getTemperatureAt, sceneCoordinates } from './data/data';
+import { estimateTemperatureAt, getTemperatureAt, sceneCoordinates } from './data/data';
 import { MAX_MARKERS, figureVertex, figureFragment, capVertex, capFragment } from './shaders';
 
 export type Marker = {
@@ -273,7 +273,7 @@ export function createViewer(container: HTMLElement, onProbeChange: (point: Poin
         if (!probe) return;
         const temperature = getTemperatureAt(probe);
         pin.textContent = temperature === null ? 'Нет данных' :
-            `${temperature.toFixed(1)} °C  ×\n${sceneCoordinates(probe)}`;
+            `${temperature.toFixed(2)} °C  ×\n${sceneCoordinates(probe)}`;
     }
 
     function selectProbe(point: Point3D | null) {
@@ -301,13 +301,13 @@ export function createViewer(container: HTMLElement, onProbeChange: (point: Poin
             return;
         }
 
-        const temp = getTemperatureAt(point);
+        const temp = estimateTemperatureAt(point);
         if (temp == null) {
             tooltip.style.display = 'none';
             return;
         }
 
-        tooltip.textContent = `${temp.toFixed(1)} °C`;
+        tooltip.textContent = `≈ ${Math.round(temp)} °C`;
         tooltip.style.display = 'block';
         tooltip.style.left = `${hoverClientX + 12}px`;
         tooltip.style.top = `${hoverClientY + 12}px`;

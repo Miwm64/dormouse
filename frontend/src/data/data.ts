@@ -82,6 +82,7 @@ export function sceneCoordinates(point: Point3D): string {
 
 // Геометрия не меняется между шагами расчёта.
 let mask: Uint8Array;
+let temperatures: number[];
 const backendIds = new Map<number, number>();
 
 export function sendHeatPoint(point: HeatPoint): void {
@@ -114,6 +115,27 @@ export function getEducationReport(point: Point3D | null): SimulatorEducationRep
 export function getTemperatureAt(position: Point3D): number | null {
     const result = unwrap(Simulator.getPoint(toMeters(position)));
     return result.ok ? result.temperature - KELVIN : null;
+}
+
+// Для наведения достаточно ближайшего центра тела из последнего снимка.
+export function estimateTemperatureAt({ x, y, z }: Point3D): number | null {
+    const { lengthX, lengthY, lengthZ } = GRID;
+    let nearest = Infinity;
+    let result = null;
+    for (let k = Math.max(0, Math.floor(z - 0.5)); k < Math.min(z + 0.5, lengthZ); k++) {
+        for (let j = Math.max(0, Math.floor(y - 0.5)); j < Math.min(y + 0.5, lengthY); j++) {
+            for (let i = Math.max(0, Math.floor(x - 0.5)); i < Math.min(x + 0.5, lengthX); i++) {
+                const index = i + lengthX * (j + lengthY * k);
+                if (!mask[index]) continue;
+                const d = (x - i - 0.5) ** 2 + (y - j - 0.5) ** 2 + (z - k - 0.5) ** 2;
+                if (d < nearest) {
+                    nearest = d;
+                    result = temperatures[index] - KELVIN;
+                }
+            }
+        }
+    }
+    return result;
 }
 
 // ---------- Температуры -> байты для текстуры ----------
@@ -192,7 +214,8 @@ function toBytes(kelvins: number[], mask: Uint8Array): Uint8Array {
 
 // Собирает сцену заново и возвращает начальные температуры
 function readTemperatures(): Uint8Array {
-    return toBytes(unwrap(Simulator.getGridView()).data, mask);
+    temperatures = unwrap(Simulator.getGridView()).data;
+    return toBytes(temperatures, mask);
 }
 
 export function getData(shape: Shape, points: HeatPoint[], physics: PhysicsSettings): GridData {
