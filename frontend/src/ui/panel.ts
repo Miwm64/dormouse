@@ -43,6 +43,10 @@ export function createPanel(options: {
     onPickCancel: () => void;
     onDraftChange: (draft: HeatPointDraft | null) => void;
     onCutChange: (percent: number, axis: keyof Point3D) => void;
+    onGridChange: (visible: boolean) => void;
+    onLightingChange: (enabled: boolean) => void;
+    onLegendChange: (visible: boolean) => void;
+    onMarkersChange: (visible: boolean) => void;
     onResetView: () => void;
     onReset: () => void;
     onStep: () => void;
@@ -80,10 +84,6 @@ export function createPanel(options: {
     const themeButton = document.createElement('button');
     themeButton.type = 'button';
     themeButton.classList.add('control-button', 'theme-toggle');
-
-    const savedTheme = localStorage.getItem('dormouse-theme');
-    const initialTheme = savedTheme === 'light' ? 'light' : 'dark';
-    document.documentElement.dataset.theme = initialTheme;
 
     const updateThemeButton = () => {
         const isLight = document.documentElement.dataset.theme === 'light';
@@ -170,6 +170,13 @@ export function createPanel(options: {
     radiusInput.setAttribute('aria-label', 'Радиус');
     radiusBox.append(radiusLabel, radiusInput);
 
+    const colorLabel = document.createElement('label');
+    colorLabel.className = 'marker-color';
+    const colorInput = document.createElement('input');
+    colorInput.type = 'color';
+    colorInput.value = '#ff8a3d';
+    colorLabel.append(colorInput, 'Цвет метки');
+
     const durationLabel = document.createElement('label');
     durationLabel.className = 'slider-label';
     durationLabel.textContent = 'Время воздействия, с';
@@ -210,7 +217,7 @@ export function createPanel(options: {
 
     buttonRow.append(saveButton, cancelButton);
 
-    menu.append(menuTitle, temperatureBox, radiusBox, durationLabel, pickButton, positionText, pointError, buttonRow);
+    menu.append(menuTitle, temperatureBox, radiusBox, durationLabel, colorLabel, pickButton, positionText, pointError, buttonRow);
     pointsSection.append(pointsTitle, pointList, addButton, menu);
 
 
@@ -242,6 +249,7 @@ export function createPanel(options: {
                     temperature: Number(temperatureInput.value),
                     radius: Number(radiusInput.value),
                     duration: durationInput.valueAsNumber,
+                    color: colorInput.value,
                     position,
                 }
                 : null,
@@ -278,6 +286,7 @@ export function createPanel(options: {
             temperature: Number(temperatureInput.value),
             radius: Number(radiusInput.value),
             duration: durationInput.valueAsNumber,
+            color: colorInput.value,
             position,
         })) closeDraft();
     });
@@ -463,6 +472,25 @@ export function createPanel(options: {
     cutBox.append(cutAxis, cutLabel, cutInput);
     cutSection.append(cutTitle, cutBox, button('Сбросить вид', options.onResetView));
 
+    const display = document.createElement('section');
+    const displayTitle = document.createElement('h3');
+    displayTitle.textContent = 'Отображение';
+    display.append(displayTitle);
+    function toggle(label: string, change: (checked: boolean) => void) {
+        const row = document.createElement('label');
+        row.className = 'display-option';
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.checked = true;
+        checkbox.addEventListener('change', () => change(checkbox.checked));
+        row.append(checkbox, label);
+        display.append(row);
+    }
+    toggle('Сетка', options.onGridChange);
+    toggle('Освещение от камеры', options.onLightingChange);
+    toggle('Метки источников', options.onMarkersChange);
+    toggle('Цветовая шкала', options.onLegendChange);
+
     const checkSection = document.createElement('section');
     const speedLabel = document.createElement('label');
     speedLabel.className = 'slider-label';
@@ -558,7 +586,7 @@ export function createPanel(options: {
     checkSection.append(speedLabel, stepControls, duration, checkButton, checkStatus);
 
     // сборка
-    element.append(pointsSection, ambientSection, physicsSection, shapeSection, cutSection, checkSection);
+    element.append(pointsSection, ambientSection, physicsSection, shapeSection, cutSection, checkSection, display);
 
     const resizeHandle = document.createElement('div');
     resizeHandle.classList.add('panel-resize-handle');
@@ -659,6 +687,7 @@ export function createPanel(options: {
 
                 const button = document.createElement('button');
                 button.textContent = `${point.name}: ${point.temperature} °C, R = ${Number((point.radius * GRID.cellSize * 100).toFixed(4))} см`;
+                button.style.borderLeft = '4px solid ' + point.color;
                 button.title = `${sceneCoordinates(point.position)}, ${point.duration} с`;
                 const counter = document.createElement('small');
                 counters.set(point, counter);

@@ -28,6 +28,7 @@ function start() {
     const heatPoints: HeatPoint[] = [];
     const selectedIds = new Set<number>(); // подсвеченные точки
     let nextId = 1;
+    let showMarkers = true;
     let draft: HeatPointDraft | null = null;
 
     let currentShape: Shape = 'pyramid';
@@ -208,6 +209,13 @@ function start() {
 
         onCutChange: (percent, axis) => viewer!.setCut(percent / 100, axis),
 
+        onGridChange: (visible) => viewer!.setGridVisible(visible),
+        onLightingChange: (enabled) => viewer!.setLighting(enabled),
+        onLegendChange: (visible) => viewport.classList.toggle('hide-legend', !visible),
+        onMarkersChange: (visible) => {
+            showMarkers = visible;
+            refreshMarkers();
+        },
         onResetView: () => viewer!.resetView(),
         onStep: () => advance(STEP_SEC),
         onReset: () => rebuild(),
@@ -236,15 +244,20 @@ function start() {
     panel.topbar.append(education.toggle);
     viewer = createViewer(viewport, education.selectPoint);
     viewport.append(education.element);
-    const savedTheme = localStorage.getItem('dormouse-theme') === 'light' ? 'light' : 'dark';
+    const savedTheme = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
     viewer.setTheme(savedTheme);
     viewport.appendChild(panel.toggleButton);
     createPaletteLegend(viewport);
 
     function refreshMarkers() {
+        if (!showMarkers) {
+            viewer?.setMarkers([]);
+            return;
+        }
         const markers: Marker[] = heatPoints.filter(p => remainingTime(p, time) > 1e-9).map((point): Marker => ({
             position: point.position,
             radius: point.radius,
+            color: point.color,
             state: selectedIds.has(point.id) ? 'selected' : 'saved',
         }));
 

@@ -31,13 +31,14 @@ vec3 withMarkers(vec3 color, vec3 cell) {
 const lightingGlsl = /* glsl */ `
 varying vec3 vWorld;
 
+uniform bool uLighting;
+
 vec3 withLight(vec3 color) {
+    if (!uLighting) return color;
     vec3 n = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
-    vec3 v = normalize(vWorld - cameraPosition);
-    n = faceforward(n, v, n);                          // нормаль всегда смотрит к камере
-    float diff = max(dot(n, normalize(vec3(0.35, 0.85, 0.4))), 0.0);
-    float rim = pow(1.0 - max(dot(n, -v), 0.0), 3.0);  // светлая кромка по силуэту
-    return color * (0.45 + 0.65 * diff) + rim * 0.25;
+    vec3 toCamera = normalize(cameraPosition - vWorld);
+    float diffuse = abs(dot(n, toCamera));
+    return color * (0.65 + 0.35 * diffuse);
 }
 `;
 

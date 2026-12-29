@@ -9,6 +9,7 @@ import { MAX_MARKERS, figureVertex, figureFragment, capVertex, capFragment } fro
 export type Marker = {
     position: Point3D;
     radius: number; // в ячейках
+    color?: string;
     state: 'saved' | 'selected' | 'preview';
 };
 
@@ -23,6 +24,8 @@ export type Viewer = {
     //срез
     setCut(fraction: number, axis: keyof Point3D): void;
     resetView(): void;
+    setGridVisible(visible: boolean): void;
+    setLighting(enabled: boolean): void;
 
     /** Ждать клика по фигуре или по срезу. После первого клика вызовет onPick и сам выключится. */
     startPicking(onPick: (point: Point3D) => void): void;
@@ -47,7 +50,8 @@ export function createViewer(container: HTMLElement, onProbeChange: (point: Poin
     //scene.add(new THREE.AxesHelper(200));
 
     // Сетка под фигурой; её размер и положение обновляются в showShape().
-    const gridHelper = new THREE.GridHelper(1, 100, 0x68737d, 0x414b55);
+    const divisions = 100;
+    const gridHelper = new THREE.GridHelper(1, divisions, 0x68737d, 0x414b55);
     gridHelper.position.y = -0.02;
 
     // Плавное затухание сетки по расстоянию до камеры. Сетка остаётся
@@ -120,6 +124,7 @@ export function createViewer(container: HTMLElement, onProbeChange: (point: Poin
 
     // Значения для шейдеров: общие у фигуры и плоскости среза
     const uniforms = {
+        uLighting: { value: true },
         uData: { value: null as THREE.Data3DTexture | null },
         uCapMask: { value: capMask },
         uPalette: { value: makePaletteTexture() },
@@ -355,29 +360,22 @@ export function createViewer(container: HTMLElement, onProbeChange: (point: Poin
     let texture: THREE.Data3DTexture | null = null;
     let textureBytes: Uint8Array | null = null;
     let cameraPlaced = false;
-    let currentTheme: 'dark' | 'light' = 'dark';
 
     function setTheme(theme: 'dark' | 'light') {
-        currentTheme = theme;
         const dark = theme === 'dark';
 
         scene.background = new THREE.Color(dark ? 0x111419 : 0xeaf2fb);
 
-        const gridMaterials = Array.isArray(gridHelper.material)
-            ? gridHelper.material
-            : [gridHelper.material];
-
-        // В разных версиях Three.js GridHelper может вернуть один материал
-        // или массив материалов. Проверяем наличие каждого перед обращением к color.
-        if (gridMaterials[0]?.color) {
-            // Более светлая основная линия заметна на тёмном фоне.
-            gridMaterials[0].color.set(dark ? 0xa9bacb : 0x7898b8);
-            gridMaterials[0].needsUpdate = true;
+        // GridHelper хранит цвета линий в вершинах. Цвет материала лишь умножает их.
+        const colors = gridHelper.geometry.getAttribute('color');
+        const axis = new THREE.Color(dark ? 0x68737d : 0x7898b8);
+        const line = new THREE.Color(dark ? 0x414b55 : 0xb5c9dc);
+        for (let i = 0; i < colors.count; i++) {
+            const middle = Math.floor(i / 4) === divisions / 2;
+            const color = middle ? axis : line;
+            colors.setXYZ(i, color.r, color.g, color.b);
         }
-        if (gridMaterials[1]?.color) {
-            gridMaterials[1].color.set(dark ? 0x65788d : 0xb5c9dc);
-            gridMaterials[1].needsUpdate = true;
-        }
+        colors.needsUpdate = true;
 
         // линии рёбер: светлые на тёмном фоне, тёмные на светлом
         edgeMaterial.color.set(dark ? 0xffffff : 0x1a2433);
@@ -431,8 +429,6 @@ export function createViewer(container: HTMLElement, onProbeChange: (point: Poin
             gridFadeUniforms.uGridFadeEnd.value = Math.max(2, sceneScale * 4);
             gridHelper.scale.set(200, 1, 200);
             gridHelper.position.set(lengthX / 2, -0.02, lengthZ / 2);
-            gridHelper.visible = true;
-            setTheme(currentTheme);
 
             placeCap();
 
@@ -472,9 +468,22 @@ export function createViewer(container: HTMLElement, onProbeChange: (point: Poin
             shown.forEach((marker, i) => {
                 const { x, y, z } = marker.position;
                 uniforms.uMarkerPos.value[i].set(x, y, z, marker.radius);
-                uniforms.uMarkerColor.value[i].set(...MARKER_COLORS[marker.state]);
+                const rgba = uniforms.uMarkerColor.value[i];
+                rgba.set(...MARKER_COLORS[marker.state]);
+                if (marker.color) {
+                    const rgb = new THREE.Color().setStyle(marker.color, THREE.LinearSRGBColorSpace);
+                    rgba.set(rgb.r, rgb.g, rgb.b, rgba.w);
+                }
             });
             uniforms.uMarkerCount.value = shown.length;
+        },
+
+        setGridVisible(visible) {
+            gridHelper.visible = visible;
+        },
+
+        setLighting(enabled) {
+            uniforms.uLighting.value = enabled;
         },
 
         resetView() {
