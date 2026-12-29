@@ -311,6 +311,31 @@ const (
 	downwardFace
 )
 
+// Use the solid's height for vertical plates and footprint area/perimeter
+// for horizontal plates. The bounding rectangle approximates non-box shapes.
+func (s ShapeData) convectionLengths() [3]float64 {
+	g := s.Grid
+	minX, minY, minZ := g.LengthX, g.LengthY, g.LengthZ
+	maxX, maxY, maxZ := -1, -1, -1
+	for i, solid := range s.SolidMask {
+		if solid == 0 {
+			continue
+		}
+		x, y, z := i%g.LengthX, i/g.LengthX%g.LengthY, i/(g.LengthX*g.LengthY)
+		minX, maxX = min(minX, x), max(maxX, x)
+		minY, maxY = min(minY, y), max(maxY, y)
+		minZ, maxZ = min(minZ, z), max(maxZ, z)
+	}
+	if maxX < 0 {
+		return [3]float64{}
+	}
+	width := float64(maxX-minX+1) * g.CellSize
+	height := float64(maxY-minY+1) * g.CellSize
+	depth := float64(maxZ-minZ+1) * g.CellSize
+	horizontal := width * depth / (2 * (width + depth))
+	return [3]float64{verticalFace: height, upwardFace: horizontal, downwardFace: horizontal}
+}
+
 func nusseltNumber(face faceOrientation, rayleigh, prandtl float64, hotSurface bool) float64 {
 	var nu float64
 	switch {
@@ -343,9 +368,9 @@ type faceTransfer struct {
 }
 
 // Temperatures are kelvin, length is metres, and emissivity is in [0, 1].
-func faceHeatTransfer(environment EnvironmentID, face faceOrientation, surface, ambient, cellSize, emissivity float64) (faceTransfer, error) {
-	if !(surface > 0 && ambient > 0 && cellSize > 0 && emissivity >= 0 && emissivity <= 1) ||
-		math.IsInf(surface, 0) || math.IsInf(ambient, 0) || math.IsInf(cellSize, 0) || face > downwardFace {
+func faceHeatTransfer(environment EnvironmentID, face faceOrientation, surface, ambient, length, emissivity float64) (faceTransfer, error) {
+	if !(surface > 0 && ambient > 0 && length > 0 && emissivity >= 0 && emissivity <= 1) ||
+		math.IsInf(surface, 0) || math.IsInf(ambient, 0) || math.IsInf(length, 0) || face > downwardFace {
 		return faceTransfer{}, fmt.Errorf("invalid surface heat-transfer parameters")
 	}
 
@@ -372,9 +397,9 @@ func faceHeatTransfer(environment EnvironmentID, face faceOrientation, surface, 
 	prandtl, _ := interpolateCurve(table.prandtl, start, spacing, film)
 	viscosity *= 1e-6
 	airDiffusivity := viscosity / prandtl
-	rayleigh := gravity * math.Abs(surface-ambient) * cellSize * cellSize * cellSize / (film * viscosity * airDiffusivity)
+	rayleigh := gravity * math.Abs(surface-ambient) * length * length * length / (film * viscosity * airDiffusivity)
 	nusselt := nusseltNumber(face, rayleigh, prandtl, surface > ambient)
-	return faceTransfer{radiation: radiation, convection: nusselt * conductivity / cellSize, rayleigh: rayleigh, nusselt: nusselt}, nil
+	return faceTransfer{radiation: radiation, convection: nusselt * conductivity / length, rayleigh: rayleigh, nusselt: nusselt}, nil
 }
 
 func cellTemperatureRate(current, ambient, neighborDifferenceSum, surfaceWeight, diffusivity, cellSize float64) float64 {

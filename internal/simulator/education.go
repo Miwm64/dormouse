@@ -88,7 +88,7 @@ func (e *Engine) GetEducationReport(position *Point3D) (EducationReport, error) 
 		cell.HConvection = ex.convection / n
 		cell.HRadiation = ex.radiation / n
 		if e.physics.EnvironmentID == EnvironmentAir {
-			ra, nu := ex.rayleigh, ex.nusselt/n
+			ra, nu := ex.rayleigh/n, ex.nusselt/n
 			cell.Rayleigh, cell.Nusselt = &ra, &nu
 		}
 	}
