@@ -254,22 +254,24 @@ const (
 )
 
 func nusseltNumber(face faceOrientation, rayleigh, prandtl float64, hotSurface bool) float64 {
-	if rayleigh < 1708 {
-		return 1
-	}
-	if face == verticalFace {
+	var nu float64
+	switch {
+	case face == verticalFace:
 		correction := math.Pow(1+math.Pow(0.492/prandtl, 9.0/16), 8.0/27)
 		base := 0.825 + 0.387*math.Pow(rayleigh, 1.0/6)/correction
-		return base * base
+		nu = base * base
+	case (face == upwardFace) != hotSurface:
+		nu = 0.27 * math.Pow(rayleigh, 0.25)
+	case rayleigh <= 1e7:
+		nu = 0.54 * math.Pow(rayleigh, 0.25)
+	default:
+		nu = 0.15 * math.Cbrt(rayleigh)
 	}
-
-	if (face == upwardFace) == hotSurface {
-		if rayleigh <= 1e7 {
-			return 0.54 * math.Pow(rayleigh, 0.25)
-		}
-		return 0.15 * math.Cbrt(rayleigh)
+	// The low-Ra model uses conduction as a floor, not a fixed value.
+	if rayleigh < 1708 {
+		return max(1, nu)
 	}
-	return 0.27 * math.Pow(rayleigh, 0.25)
+	return nu
 }
 
 func radiationCoefficient(surface, ambient, emissivity float64) float64 {
