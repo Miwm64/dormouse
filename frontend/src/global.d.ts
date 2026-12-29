@@ -92,7 +92,7 @@ declare const Simulator: {
     /** Возвращает ID источника, включая 0. */
     addHeatPoint(point: SimulatorHeatPoint): SimulatorResponse<number>;
     removeHeatPoint(id: number): SimulatorResponse;
-    /** Шаг в секундах. Текущая реализация завершает модуль с panic. */
+    /** Шаг в секундах. Возвращает событие остановки или null. */
     simulateNext(seconds: number): SimulatorResponse<SimulatorFailureEvent | null>;
     reset(): SimulatorResponse;
     getState(): SimulatorResponse<SimulatorState>;

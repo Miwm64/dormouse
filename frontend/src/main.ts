@@ -1,4 +1,5 @@
 import '../style.css';
+import { loadWasm } from './script';
 import { createViewer, type Marker, type Viewer } from './viewer';
 import { createPanel } from './ui/panel';
 import { createPaletteLegend } from './ui/palette';
@@ -248,7 +249,8 @@ function start() {
     show(currentShape); // начальная фигура
 }
 
-whenBackendReady()
+loadWasm()
+    .then(whenBackendReady)
     .then(start)
     .catch((error: Error) => {
         console.error(error);
