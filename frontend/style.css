@@ -657,3 +657,10 @@ canvas {
     max-height: 34%;
   }
 }
+
+.education .contributions .reading span {
+  min-width: 90px;
+  padding-bottom: 4px;
+}
+
+.education p { line-height: 1.5; }

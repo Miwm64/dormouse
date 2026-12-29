@@ -64,6 +64,45 @@ export function createEducationPanel() {
     const rayleigh = field(properties, 'Число Рэлея');
     const nusselt = field(properties, 'Число Нуссельта');
 
+    const changes = section('Изменение температуры');
+    changes.className = 'contributions';
+    const interval = field(changes, 'Интервал');
+    const contributions = [
+        field(changes, 'Теплопроводность'),
+        field(changes, 'Конвекция'),
+        field(changes, 'Излучение'),
+        field(changes, 'Источник'),
+        field(changes, 'Итого'),
+    ];
+    const explanation = section('Как меняется температура?', false);
+    const formula = document.createElement('p');
+    formula.textContent = 'T₂ = T₁ + ΔT. За интервал складываются изменения температуры от соседних ' +
+        'ячеек, конвекции, излучения и источника. Плюс означает нагрев, минус — охлаждение.';
+    const note = document.createElement('p');
+    note.textContent = 'Пока источник удерживает температуру ячейки, учитывается только его вклад. ' +
+        'В вакууме нет конвекции. Температура в точке интерполируется по соседним ячейкам, ' +
+        'для расчёта вкладов выбрана ячейка с наибольшим весом.';
+    const step = document.createElement('p');
+    step.textContent = 'Для одного подшага без источника ΔT = (a·Δt/l²) · [Σ(Tс − T) + N·h·l/λ · (Tср − T)]. ' +
+        'Tс — температуры соседей, Tср — температура среды, l — ребро ячейки, N — число открытых граней. ' +
+        'Коэффициент h складывается из коэффициентов конвекции и излучения. В таблице приведена сумма по всем подшагам.';
+    explanation.append(formula, step, note);
+
+    function showChanges(change: SimulatorCellReport['change']) {
+        const values = [change.conduction, change.convection, change.radiation, change.source];
+        values.push(values.reduce((sum, value) => sum + value, 0));
+        const max = Math.max(...values.map(Math.abs));
+        values.forEach((value, i) => {
+            const output = contributions[i];
+            const amount = Math.abs(value) < 0.001 && value !== 0 ? value.toExponential(2) : value.toFixed(3);
+            output.textContent = `${value > 0 ? '+' : ''}${amount} К`;
+            const bar = value < 0 ? '#408add' : '#e86644';
+            output.style.background = max && value
+                ? `linear-gradient(${bar}, ${bar}) ${value < 0 ? 'right' : 'left'} bottom / ${Math.abs(value) / max * 100}% 2px no-repeat`
+                : '';
+        });
+    }
+
     let point: Point3D | null = null;
 
     function update() {
@@ -91,11 +130,14 @@ export function createEducationPanel() {
         max.textContent = temperature(report.maxTemp);
 
         hint.hidden = !!cell;
-        cellInfo.hidden = properties.hidden = !cell;
+        cellInfo.hidden = properties.hidden = changes.hidden = !cell;
+        explanation.hidden = false;
         if (!cell) {
             hint.textContent = point ? 'Здесь нет ячейки тела.' : 'Нажмите на фигуру или срез, чтобы изучить ячейку.';
             return;
         }
+        interval.textContent = `${report.intervalStart.toFixed(2)} – ${report.time.toFixed(2)} с`;
+        showChanges(cell.change);
         center.textContent = coordinates(cell.center);
         pointTemp.textContent = temperature(cell.pointTemperature);
         cellTemp.textContent = temperature(cell.temperature);
