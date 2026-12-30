@@ -14,6 +14,7 @@
     "vite": "^8.3.6"
   },
   "dependencies": {
+    "@fontsource/itim": "^6.0.2",
     "three": "^0.187.0"
   }
 }

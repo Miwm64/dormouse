@@ -1,3 +1,5 @@
+@import '@fontsource/itim/latin-400.css';
+
 :root,
 :root[data-theme="dark"] {
   color-scheme: dark;
@@ -221,30 +223,19 @@ canvas {
 }
 
 .app-footer {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 7px;
-  padding: 8px 20px;
+  padding: 7px 8px;
   border-top: 1px solid var(--panel-border);
-  font-size: 13px;
-  font-weight: 600;
+  text-align: center;
+  color: light-dark(#000, #fff);
+  font: 400 clamp(16px, 5vw, 18px)/1.25 'Itim', cursive;
 }
 
-.app-footer span {
-  margin-right: 4px;
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 400;
+.app-footer .miwm64 {
+  color: light-dark(#1558d6, #70adff);
 }
 
-.app-footer em {
-  color: var(--range-accent);
-  font: italic 18px/1 Georgia, serif;
-}
-
-@media (max-width: 520px) {
-  .app-footer { justify-content: center; padding-inline: 8px; }
+.app-footer .kessi {
+  color: light-dark(#c51f3b, #ff7587);
 }
 
 .viewport {
