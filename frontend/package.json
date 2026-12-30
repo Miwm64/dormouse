@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "prebuild": "make -C .. build",
     "build": "tsc && vite build",
     "preview": "vite preview"
   },

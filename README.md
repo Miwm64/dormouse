@@ -27,13 +27,13 @@ Dormouse — браузерный 3D-симулятор теплоперенос
 
 Понадобятся Go 1.27.1 или новее, Make, Node.js 22.13+ с npm и браузер с поддержкой WebAssembly и WebGL 2.
 
-Выполните из корня проекта в Bash или Zsh. Команда `cp` обновит файлы в `frontend/public/`, откуда Vite загружает расчётный модуль.
+Выполните команды из корня проекта в Bash или Zsh.
 
 ```sh
 npm ci --prefix frontend
-make build
-cp frontend/main.wasm frontend/wasm_exec.js frontend/public/
-npm run dev --prefix frontend
+make run
 ```
 
-Откройте адрес из терминала, обычно [http://localhost:5173](http://localhost:5173).
+Команда `make run` собирает модуль WebAssembly и запускает Vite. Откройте адрес из терминала, обычно [http://localhost:8080](http://localhost:8080).
+
+[Подробнее о сборке и запуске](docs/run.md) (на английском).

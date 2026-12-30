@@ -27,13 +27,13 @@ All calculations run in the browser. The simulation engine, written in Go and co
 
 You'll need Go 1.27.1 or later, Make, Node.js 22.13+ with npm, and a browser that supports WebAssembly and WebGL 2.
 
-Run these commands from the repository root in Bash or Zsh. The `cp` step updates the engine files Vite serves from `frontend/public/`.
+Run these commands from the repository root in Bash or Zsh.
 
 ```sh
 npm ci --prefix frontend
-make build
-cp frontend/main.wasm frontend/wasm_exec.js frontend/public/
-npm run dev --prefix frontend
+make run
 ```
 
-Open the URL printed in the terminal, usually [http://localhost:5173](http://localhost:5173).
+`make run` builds the WebAssembly module and starts Vite. Open the URL printed in the terminal, usually [http://localhost:8080](http://localhost:8080).
+
+See the [build and run guide](docs/run.md) for more details.
