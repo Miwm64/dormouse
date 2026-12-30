@@ -18,6 +18,7 @@ export type Panel = {
     element: HTMLElement;
     topbar: HTMLElement;
     toggleButton: HTMLButtonElement;
+    sourcesElement: HTMLElement;
     setActiveShape(shape: Shape): void;
 
     setHeatPoints(points: HeatPoint[], selectedIds: Set<number>): void;
@@ -58,6 +59,93 @@ export function createPanel(options: {
 }): Panel {
     const element = document.createElement('aside');
     element.classList.add('side-panel');
+
+    const sourcesElement = document.createElement('aside');
+    sourcesElement.classList.add('sources-panel');
+
+    const sourcesHeader = document.createElement('header');
+    sourcesHeader.className = 'sources-header';
+
+    const sourcesTitle = document.createElement('span');
+    sourcesTitle.textContent = 'Источники нагрева';
+
+    const sourcesToggle = document.createElement('button');
+    sourcesToggle.type = 'button';
+    sourcesToggle.className = 'sources-toggle';
+    sourcesToggle.textContent = '−';
+    sourcesToggle.title = 'Свернуть источники';
+    sourcesToggle.setAttribute('aria-expanded', 'true');
+
+    sourcesHeader.append(sourcesTitle, sourcesToggle);
+
+    const sourcesContent = document.createElement('div');
+    sourcesContent.className = 'sources-content';
+
+    sourcesElement.append(sourcesHeader, sourcesContent);
+
+    sourcesToggle.addEventListener('click', () => {
+        const collapsed = sourcesElement.classList.toggle('collapsed');
+        sourcesToggle.textContent = collapsed ? '+' : '−';
+        sourcesToggle.title = collapsed ? 'Развернуть источники' : 'Свернуть источники';
+        sourcesToggle.setAttribute('aria-expanded', String(!collapsed));
+    });
+
+    let dragStartX = 0;
+    let dragStartY = 0;
+    let panelStartLeft = 0;
+    let panelStartTop = 0;
+
+    sourcesHeader.addEventListener('pointerdown', (event) => {
+        if (event.button !== 0 || !event.isPrimary) return;
+        if ((event.target as HTMLElement).closest('button')) return;
+
+        event.preventDefault();
+
+        const parent = sourcesElement.parentElement;
+        if (!parent) return;
+
+        const rect = sourcesElement.getBoundingClientRect();
+        const parentRect = parent.getBoundingClientRect();
+
+        dragStartX = event.clientX;
+        dragStartY = event.clientY;
+        panelStartLeft = rect.left - parentRect.left;
+        panelStartTop = rect.top - parentRect.top;
+
+        sourcesHeader.setPointerCapture(event.pointerId);
+        sourcesElement.classList.add('dragging');
+    });
+
+    sourcesHeader.addEventListener('pointermove', (event) => {
+        if (!sourcesHeader.hasPointerCapture(event.pointerId)) return;
+
+        const parent = sourcesElement.parentElement;
+        if (!parent) return;
+
+        const maxLeft = parent.clientWidth - sourcesElement.offsetWidth;
+        const maxTop = parent.clientHeight - sourcesHeader.offsetHeight;
+
+        const left = Math.max(0, Math.min(
+            maxLeft,
+            panelStartLeft + event.clientX - dragStartX
+        ));
+
+        const top = Math.max(0, Math.min(
+            maxTop,
+            panelStartTop + event.clientY - dragStartY
+        ));
+
+        sourcesElement.style.left = `${left}px`;
+        sourcesElement.style.top = `${top}px`;
+    });
+
+    sourcesHeader.addEventListener('pointerup', () => {
+        sourcesElement.classList.remove('dragging');
+    });
+
+    sourcesHeader.addEventListener('lostpointercapture', () => {
+        sourcesElement.classList.remove('dragging');
+    });
 
     // Верхняя панель: название, секундомер и управление симуляцией.
     const topbar = document.createElement('header');
@@ -150,6 +238,19 @@ export function createPanel(options: {
     menuTitle.classList.add('menu-title');
     menuTitle.textContent = 'Новая точка нагрева';
 
+    const nameLabel = document.createElement('label');
+    nameLabel.className = 'slider-label';
+    nameLabel.textContent = 'Название точки';
+
+    const nameInput = document.createElement('input');
+    nameInput.type = 'text';
+    nameInput.className = 'control-button';
+    nameInput.placeholder = 'Например, Нагрев слева';
+    nameInput.maxLength = 40;
+    nameInput.value = '';
+
+    nameLabel.append(nameInput);
+
     //температура точки нагрева
     const temperatureBox = document.createElement('div');
     temperatureBox.classList.add('slider');
@@ -210,11 +311,6 @@ export function createPanel(options: {
     pointError.className = 'hint';
     pointError.setAttribute('role', 'alert');
 
-    // кнопка «ткнуть» точку на фигуре и подпись с позицией
-    const pickButton = document.createElement('button');
-    pickButton.textContent = 'Указать на фигуре';
-    pickButton.classList.add('control-button');
-
     const positionText = document.createElement('div');
     positionText.classList.add('hint');
     positionText.textContent = 'Точка на фигуре не выбрана';
@@ -234,8 +330,9 @@ export function createPanel(options: {
 
     buttonRow.append(saveButton, cancelButton);
 
-    menu.append(menuTitle, temperatureBox, radiusBox, durationLabel, colorLabel, pickButton, positionText, pointError, buttonRow);
+    menu.append(menuTitle, nameLabel, temperatureBox, radiusBox, durationLabel, colorLabel, positionText, pointError, buttonRow);
     pointsSection.append(pointsTitle, pointList, addButton, menu);
+    sourcesContent.append(pointsSection);
 
 
     // функционал меню
@@ -247,22 +344,17 @@ export function createPanel(options: {
         menu.classList.toggle('open', menuOpen);
         addButton.hidden = menuOpen;
 
-        pickButton.classList.toggle('active', picking);
-        pickButton.textContent = picking
-            ? 'Кликните по фигуре…'
-            : position
-                ? 'Указать заново'
-                : 'Указать на фигуре';
-
-        positionText.textContent = position
+        positionText.textContent = picking
+        ? 'Кликните по фигуре, чтобы задать положение источника'
+        : position
             ? `Позиция: ${sceneCoordinates(position)}`
             : 'Точка на фигуре не выбрана';
-
         saveButton.disabled = !position;
 
         options.onDraftChange(
             menuOpen
                 ? {
+                    name: nameInput.value.trim(),
                     temperature: Number(temperatureInput.value),
                     radius: Number(radiusInput.value),
                     duration: durationInput.valueAsNumber,
@@ -284,23 +376,22 @@ export function createPanel(options: {
     });
 
     addButton.addEventListener('click', () => {
+        nameInput.value = '';
         options.onAddHeatPoint();
         pointError.textContent = '';
+
         menuOpen = true;
         position = null;
-        updateMenu();
-    });
+        picking = true;
 
-    pickButton.addEventListener('click', () => {
-        picking = !picking;
-        if (picking) options.onPickStart();
-        else options.onPickCancel();
+        options.onPickStart();
         updateMenu();
     });
 
     saveButton.addEventListener('click', () => {
         if (!position || !durationInput.reportValidity()) return;
         if (options.onHeatPointSave({
+            name: nameInput.value.trim(),
             temperature: Number(temperatureInput.value),
             radius: Number(radiusInput.value),
             duration: durationInput.valueAsNumber,
@@ -745,7 +836,7 @@ export function createPanel(options: {
     checkSection.append(speedLabel, stepControls, duration, checkButton, checkStatus);
 
     // сборка
-    content.append(pointsSection, ambientSection, physicsSection, shapeSection, cutSection, checkSection, display);
+    content.append(ambientSection, physicsSection, shapeSection, cutSection, checkSection, display);
 
     const resizeHandle = document.createElement('div');
     resizeHandle.classList.add('panel-resize-handle');
@@ -803,6 +894,7 @@ export function createPanel(options: {
     return {
         closeDraft,
         element,
+        sourcesElement,
         topbar,
         toggleButton,
         setActiveShape(shape) {
@@ -825,6 +917,12 @@ export function createPanel(options: {
         },
 
         setHeatPoints(points, selectedIds) {
+            const usedNames = new Set(points.map(point => point.name.trim().toLowerCase()));
+            let nextNumber = 1;
+            while (usedNames.has(`точка ${nextNumber}`)) {
+                nextNumber++;
+            }
+            nameInput.placeholder = `По умолчанию: Точка ${nextNumber}`;
             counters.clear();
             pointList.replaceChildren();
 

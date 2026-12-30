@@ -217,8 +217,19 @@ function start() {
                 panel.setCheckStatus(`Можно сохранить не больше ${MAX_HEAT_POINTS} точек`);
                 return false;
             }
+            
+            const usedNames = new Set(heatPoints.map(point => point.name.trim().toLowerCase()));
+            let number = 1;
+            while (usedNames.has(`точка ${number}`)) {
+                number++;
+            }
 
-            const point: HeatPoint = { id: nextId, name: `Точка ${nextId}`, startedAt: time, ...params };
+            const point: HeatPoint = {
+                ...params,
+                id: nextId,
+                name: params.name?.trim() || `Точка ${number}`,
+                startedAt: time,
+            };
             try {
                 sendHeatPoint(point);
             } catch (err) {
@@ -302,7 +313,11 @@ function start() {
     const education = createEducationPanel();
     panel.topbar.append(education.toggle);
     viewer = createViewer(viewport, education.selectPoint);
-    viewport.append(education.element);
+    viewport.append(education.element, panel.sourcesElement);
+    education.toggle.addEventListener('click', () => {
+        viewport.classList.toggle('has-education', !education.element.hidden);
+    });
+    viewport.append(panel.sourcesElement);
     const savedTheme = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
     viewer.setTheme(savedTheme);
     viewport.appendChild(panel.toggleButton);

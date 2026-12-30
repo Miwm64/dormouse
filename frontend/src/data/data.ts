@@ -12,6 +12,7 @@ export const KELVIN = 273.15;
 export type Point3D = { x: number; y: number; z: number };
 
 export type HeatPointParams = {
+    name?: string;
     color: string;
     temperature: number; // °C
     duration: number;    // секунды
