@@ -2,6 +2,8 @@
 
 [<kbd>Русский</kbd>](README.md) · **English**
 
+<img align="right" src="docs/images/dormouse.png" width="36%" alt="A dormouse curled up asleep among autumn leaves">
+
 **Authors**
 
 - Mikhail Dobkes ([@Miwm64](https://github.com/Miwm64))
@@ -11,6 +13,7 @@
 Dormouse is a browser-based 3D simulator for heat transfer in solids. Choose a material, place a heat source, and move the cross section to see how heat spreads through the object.
 
 All calculations run in the browser. The simulation engine, written in Go and compiled to WebAssembly, models conduction, convection, and radiation.
+<br clear="right">
 
 **[Open simulator](http://dormouse.miwm64.spb.ru/)** · [Project report (PDF, in Russian)](report.pdf) · [Report source (LaTeX)](docs/report/src/)
 
