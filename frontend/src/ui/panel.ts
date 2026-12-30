@@ -1017,7 +1017,6 @@ export function createPanel(options: {
     });
 
     let time = 0;
-    let currentHeatPoints: HeatPoint[] = [];
     const counters = new Map<HeatPoint, HTMLElement>();
     function updateCounters() {
         for (const [point, counter] of counters) {
@@ -1052,7 +1051,6 @@ export function createPanel(options: {
         },
 
         setHeatPoints(points, selectedIds) {
-            currentHeatPoints = [...points];
             const usedNames = new Set(points.map(point => point.name.trim().toLowerCase()));
             let nextNumber = 1;
             while (usedNames.has(`точка ${nextNumber}`)) {
