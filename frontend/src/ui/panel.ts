@@ -29,10 +29,11 @@ export type Panel = {
     setRunning(running: boolean): void;
     setStopwatch(seconds: number, step?: number): void;
     showWarning(text: string): void;
+    confirm(text: string): Promise<boolean>;
 };
 
 export function createPanel(options: {
-    onGeometryChange: (shape: Shape, grid: SimulatorGridSpec) => boolean;
+    onGeometryChange: (shape: Shape, grid: SimulatorGridSpec) => boolean | Promise<boolean>;
     onInitialChange: (celsius: number) => void;
     onAmbientChange: (celsius: number) => void;
     onPhysicsChange: (materialId: MaterialId, environmentId: EnvironmentId) => void;
@@ -522,9 +523,9 @@ export function createPanel(options: {
         const button = document.createElement('button');
         button.textContent = label;
         button.classList.add('control-button');
-        button.addEventListener('click', () => {
+        button.addEventListener('click', async () => {
             if (id === activeShape) return;
-            applyGeometry(id, makeGrid(dimensions(id), saved.get(id)?.resolution ?? resolution));
+            await applyGeometry(id, makeGrid(dimensions(id), saved.get(id)?.resolution ?? resolution));
         });
         shapeList.appendChild(button);
         buttons.set(id, button);
@@ -565,7 +566,7 @@ export function createPanel(options: {
     help.className = 'hint';
     help.textContent = 'Число ячеек вдоль самой длинной стороны. Чем мельче сетка, тем дольше расчёт.';
 
-    function applyGeometry(shape: Shape, grid: SimulatorGridSpec) {
+    async function applyGeometry(shape: Shape, grid: SimulatorGridSpec) {
         const { lengthX, lengthY, lengthZ } = grid;
         const axes = [lengthX, lengthY, lengthZ];
         const warnings = [];
@@ -578,7 +579,7 @@ export function createPanel(options: {
         if (warnings.length) {
             const total = (lengthX * lengthY * lengthZ).toLocaleString('ru-RU');
             const message = `Сетка ${axes.join(' × ')}. Всего ячеек — ${total}.\n\n${warnings.join('\n')}\n\nПрименить сетку?`;
-            if (!window.confirm(message)) return false;
+            if (!await confirm(message)) return false;
         }
         return options.onGeometryChange(shape, grid);
     }
@@ -593,7 +594,11 @@ export function createPanel(options: {
     resetGeometry.className = 'control-button';
     resetGeometry.textContent = 'Сбросить параметры';
 
-    geometry.append(help, gridLabel, resetGeometry, apply);
+    const geometryButtons = document.createElement('div');
+    geometryButtons.className = 'button-row';
+    geometryButtons.append(apply, resetGeometry);
+
+    geometry.append(help, gridLabel, geometryButtons);
 
     let sizeInputs: HTMLInputElement[] = [];
     function previewGrid() {
@@ -624,29 +629,23 @@ export function createPanel(options: {
     }
 
     geometry.addEventListener('input', previewGrid);
-    geometry.addEventListener('submit', (event) => {
+    geometry.addEventListener('submit', async (event) => {
         event.preventDefault();
         const preview = previewGrid();
-        if (!preview || apply.disabled || !applyGeometry(activeShape, preview.grid)) return;
+        if (!preview || apply.disabled || !await applyGeometry(activeShape, preview.grid)) return;
         resolution = count.valueAsNumber;
         saved.set(activeShape, { sizes: preview.sizes, resolution });
         previewGrid();
     });
 
-    resetGeometry.addEventListener('click', () => {
+    resetGeometry.addEventListener('click', async () => {
         const sizes = DIMENSIONS[activeShape].map(() => 20);
         const grid = makeGrid(sizes, defaultResolution);
         const unchanged = resolution === defaultResolution && dimensions(activeShape).every((n, i) => n === sizes[i]);
 
         if (unchanged) return;
 
-        if (!window.confirm('Сбросить размеры и дискретизацию фигуры к исходным значениям? Все точки нагрева будут удалены, так как их положения и радиусы привязаны к прежней сетке.')) return;
-
-        if (!applyGeometry(activeShape, grid)) return;
-
-        for (const point of [...currentHeatPoints]) {
-            options.onHeatPointRemove(point.id);
-        }
+        if (!await applyGeometry(activeShape, grid)) return;
 
         resolution = defaultResolution;
         saved.delete(activeShape);
@@ -909,6 +908,67 @@ export function createPanel(options: {
     });
     document.body.append(warningOverlay);
 
+    // Диалог подтверждения
+    const confirmOverlay = document.createElement('div');
+    confirmOverlay.classList.add('warning-overlay');
+
+    const confirmDialog = document.createElement('div');
+    confirmDialog.classList.add('warning-dialog');
+    confirmDialog.setAttribute('role', 'alertdialog');
+    confirmDialog.setAttribute('aria-modal', 'true');
+
+    const confirmTitle = document.createElement('h3');
+    confirmTitle.className = 'warning-title';
+    confirmTitle.textContent = 'Подтверждение';
+
+    const confirmText = document.createElement('p');
+    confirmText.className = 'warning-text';
+
+    const confirmButtons = document.createElement('div');
+    confirmButtons.className = 'button-row';
+
+    const confirmCancel = document.createElement('button');
+    confirmCancel.type = 'button';
+    confirmCancel.className = 'control-button';
+    confirmCancel.textContent = 'Отмена';
+
+    const confirmAccept = document.createElement('button');
+    confirmAccept.type = 'button';
+    confirmAccept.className = 'control-button';
+    confirmAccept.textContent = 'Продолжить';
+
+    confirmButtons.append(confirmAccept, confirmCancel);
+    confirmDialog.append(confirmTitle, confirmText, confirmButtons);
+    confirmOverlay.append(confirmDialog);
+    document.body.append(confirmOverlay);
+
+    let finishConfirmation: ((accepted: boolean) => void) | null = null;
+
+    function closeConfirmation(accepted: boolean) {
+        confirmOverlay.style.display = 'none';
+        const finish = finishConfirmation;
+        finishConfirmation = null;
+        finish?.(accepted);
+    }
+
+    function confirm(text: string): Promise<boolean> {
+        if (finishConfirmation) closeConfirmation(false);
+
+        confirmText.textContent = text;
+        confirmOverlay.style.display = 'flex';
+        confirmAccept.focus();
+
+        return new Promise(resolve => {
+            finishConfirmation = resolve;
+        });
+    }
+
+    confirmAccept.addEventListener('click', () => closeConfirmation(true));
+    confirmCancel.addEventListener('click', () => closeConfirmation(false));
+
+    confirmOverlay.addEventListener('click', event => {
+        if (event.target === confirmOverlay) closeConfirmation(false);
+    });
     // сборка
     content.append(ambientSection, physicsSection, shapeSection, cutSection, checkSection, display);
 
@@ -1049,6 +1109,10 @@ export function createPanel(options: {
 
         showWarning(text) {
             showWarning(text);
+        },
+        
+        confirm(text) {
+            return confirm(text);
         },
 
         showDestructionWarning(text, melting) {

@@ -855,7 +855,23 @@ canvas {
 
 .dimensions label { min-width: 0; }
 .geometry .grid-info { margin: 10px 0; white-space: pre-line; }
-.geometry button { width: 100%; text-align: center; }
+.geometry > .button-row {
+  display: flex;
+  gap: 8px;
+}
+
+.geometry > .button-row .control-button {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+}
+
+.warning-dialog .button-row {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
 
 /* ---------- Источники нагрева ---------- */
 
@@ -1017,13 +1033,13 @@ canvas {
 /* Выбранный источник */
 .sources-panel .point-list .control-button.active {
   color: var(--button-text);
-  background: #3c5f8d;
+  background: #4b76ae;
   border-color: var(--button-border);
   box-shadow: none;
 }
 
 .sources-panel .point-list .control-button.active:hover:not(:disabled) {
-  background: #325179;
+  background: #3b5f8f;
 }
 
 .sources-panel .points-section > .control-button {

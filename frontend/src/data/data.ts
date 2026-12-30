@@ -1,6 +1,6 @@
 import { makeMask, type Shape } from './shapes';
 
-export const T_MIN = -100; // °C: всё холоднее показывается как -100
+export const T_MIN = 0; // °C: всё холоднее показывается как -100
 export const T_MAX = 1700; // °C: всё горячее показывается как 1700
 export const KELVIN = 273.15;
 

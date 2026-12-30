@@ -8,7 +8,6 @@ import {
     GRID,
     describeFailure,
     remainingTime,
-    remapHeatPoints,
     getData,
     sendHeatPoint,
     removeHeatPoint,
@@ -122,8 +121,9 @@ function start() {
     viewport.classList.add('viewport');
 
     const panel = createPanel({
-        onGeometryChange: (shape, grid) => {
+        onGeometryChange: async (shape, grid) => {
             const { lengthX, lengthY, lengthZ } = grid;
+
             if (Math.max(lengthX, lengthY, lengthZ) > viewer!.maxTextureSize) {
                 panel.showWarning(`WebGL поддерживает на этом устройстве до ${viewer!.maxTextureSize} ячеек по одной оси.`);
                 return false;
@@ -139,23 +139,21 @@ function start() {
                 panel.showWarning('Ни один центр ячейки не попадает в тело. Увеличьте дискретизацию или измените размеры.');
                 return false;
             }
-            const points = shape === currentShape ? remapHeatPoints(heatPoints, shape, grid) : [];
-            const removed = heatPoints.filter(old => !points.some(p => p.id === old.id));
+
+            if (!await panel.confirm('Изменение геометрии сбросит расчёт, удалит все источники нагрева и закроет редактор. Продолжить?')) {
+                return false;
+            }
+
             const previousGrid = { ...GRID };
             const previousPoints = [...heatPoints];
             const previousSelectedIds = new Set(selectedIds);
             const previousNextId = nextId;
-            if (removed.length || draft) {
-                const warning = removed.length ? `\nБудут удалены все источники нагрева.` : '';
-                if (!window.confirm('Изменение геометрии сбросит все расчёты и закроет редактор.' + warning + '\nПродолжить?')) return false;
-            }
-            heatPoints.splice(0, heatPoints.length, ...points);
+            const previousDraft = draft;
 
-            for (const point of removed) {
-                selectedIds.delete(point.id);
-            }
-
-            if (shape !== currentShape) nextId = 1;
+            heatPoints.splice(0, heatPoints.length);
+            selectedIds.clear();
+            nextId = 1;
+            draft = null;
 
             Object.assign(GRID, grid);
 
@@ -163,7 +161,7 @@ function start() {
                 return true;
             }
 
-            // Если перестроение не удалось — возвращаем старое состояние
+            // Если перестроение не удалось — возвращаем старое состояние.
             heatPoints.splice(0, heatPoints.length, ...previousPoints);
 
             selectedIds.clear();
@@ -172,6 +170,7 @@ function start() {
             }
 
             nextId = previousNextId;
+            draft = previousDraft;
             Object.assign(GRID, previousGrid);
 
             panel.setHeatPoints(heatPoints, selectedIds);
@@ -373,6 +372,7 @@ function start() {
 
     viewer.showShape(currentShape, getData(currentShape, heatPoints, settings));
     panel.setActiveShape(currentShape);
+    education.update();
 }
 
 loadWasm()
