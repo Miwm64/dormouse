@@ -42,7 +42,7 @@ export function createPanel(options: {
     onPickStart: () => void;
     onPickCancel: () => void;
     onDraftChange: (draft: HeatPointDraft | null) => void;
-    onCutChange: (percent: number, axis: keyof Point3D) => void;
+    onCutChange: (cuts: { x: number | null; y: number | null; z: number | null }) => void;
     onGridChange: (visible: boolean) => void;
     onLightingChange: (enabled: boolean) => void;
     onLegendChange: (visible: boolean) => void;
@@ -503,47 +503,6 @@ export function createPanel(options: {
         previewGrid();
     });
 
-    // Сечение
-    const cutSection = document.createElement('section');
-
-    const cutTitle = document.createElement('h3');
-    const cutToggle = document.createElement('input');
-    cutToggle.type = 'checkbox';
-    const cutToggleLabel = document.createElement('label');
-    cutToggleLabel.append(cutToggle, ' Сечение');
-    cutTitle.append(cutToggleLabel);
-
-    const cutBox = document.createElement('div');
-    cutBox.classList.add('slider');
-
-    const cutAxis = document.createElement('select');
-    cutAxis.className = 'control-button';
-    cutAxis.setAttribute('aria-label', 'Ось среза');
-    for (const axis of ['x', 'y', 'z']) cutAxis.add(new Option('Ось ' + axis.toUpperCase(), axis));
-    cutAxis.value = 'y';
-    const cutLabel = document.createElement('div');
-    cutLabel.classList.add('slider-label');
-    const cutInput = document.createElement('input');
-    cutInput.type = 'range';
-    cutInput.min = '0';
-    cutInput.max = '100';
-    cutInput.value = '50';
-    cutInput.setAttribute('aria-label', 'Высота среза');
-    function updateCut() {
-        cutAxis.disabled = cutInput.disabled = !cutToggle.checked;
-        const cells = { x: GRID.lengthX, y: GRID.lengthY, z: GRID.lengthZ };
-        const length = cutInput.valueAsNumber * cells[cutAxis.value as keyof Point3D] * GRID.cellSize;
-        cutLabel.textContent = cutToggle.checked
-            ? `${cutAxis.value.toUpperCase()}: ${cutInput.value} % (${Number(length.toFixed(3))} см)` : 'Срез выключен';
-    }
-    function applyCut() {
-        updateCut();
-        options.onCutChange(cutToggle.checked ? cutInput.valueAsNumber : 100, cutAxis.value as keyof Point3D);
-    }
-    updateCut();
-    cutInput.addEventListener('input', applyCut);
-    cutToggle.addEventListener('change', applyCut);
-    cutAxis.addEventListener('change', applyCut);
 
     function button(label: string, action: () => void) {
         const element = document.createElement('button');
@@ -553,8 +512,120 @@ export function createPanel(options: {
         return element;
     }
 
-    cutBox.append(cutAxis, cutLabel, cutInput);
-    cutSection.append(cutTitle, cutBox, button('Сбросить вид', options.onResetView));
+    // Сечение сразу по нескольким осям
+    const cutSection = document.createElement('section');
+
+    const cutTitle = document.createElement('h3');
+    cutTitle.textContent = 'Сечение';
+
+    // null = ось выключена; 0..1 = доля среза
+    const cuts: { x: number | null; y: number | null; z: number | null } = {
+        x: null,
+        y: null,
+        z: null,
+    };
+
+    const cutLabelRefreshers: Array<() => void> = [];
+
+    function applyCut() { options.onCutChange({ ...cuts }); }
+    function resetCuts() {
+        cuts.x = null;
+        cuts.y = null;
+        cuts.z = null;
+
+        cutSection.querySelectorAll<HTMLInputElement>('.cut-axis-toggle')
+            .forEach(input => {
+                input.checked = false;
+            });
+
+        cutSection.querySelectorAll<HTMLInputElement>('.cut-axis-range')
+            .forEach(input => {
+                input.disabled = true;
+            });
+
+        for (const refresh of cutLabelRefreshers) refresh();
+
+        applyCut();
+    }
+
+    function makeAxisRow(axis: 'x' | 'y' | 'z') {
+        const row = document.createElement('div');
+        row.className = 'cut-axis-row';
+
+        const toggle = document.createElement('input');
+        toggle.type = 'checkbox';
+        toggle.className = 'cut-axis-toggle';
+        toggle.id = `cut-axis-${axis}`;
+
+        const name = document.createElement('label');
+        name.className = 'cut-axis-name';
+        name.htmlFor = toggle.id;
+        name.textContent = axis.toUpperCase();
+
+        const valueLabel = document.createElement('span');
+        valueLabel.className = 'cut-axis-value';
+
+        const input = document.createElement('input');
+        input.type = 'range';
+        input.min = '0';
+        input.max = '100';
+        input.value = '50';
+        input.disabled = true;
+        input.className = 'cut-axis-range';
+        input.setAttribute('aria-label', `Срез по ${axis.toUpperCase()}`);
+
+        function refreshLabel() {
+            if (cuts[axis] === null) {
+                valueLabel.textContent = 'выкл.';
+                row.classList.remove('active');
+                return;
+            }
+            row.classList.add('active');
+            const cells = { x: GRID.lengthX, y: GRID.lengthY, z: GRID.lengthZ };
+            const percent = Math.round(cuts[axis]! * 100);
+            const length = cuts[axis]! * cells[axis] * GRID.cellSize;
+            valueLabel.textContent =
+                `${percent}% · ${Number(length.toFixed(3))} см`;
+        }
+
+        cutLabelRefreshers.push(refreshLabel);
+
+        toggle.addEventListener('change', () => {
+            if (toggle.checked) {
+                cuts[axis] = input.valueAsNumber / 100;
+                input.disabled = false;
+            } else {
+                cuts[axis] = null;
+                input.disabled = true;
+            }
+            refreshLabel();
+            applyCut();
+        });
+
+        input.addEventListener('input', () => {
+            if (cuts[axis] === null) return;
+            cuts[axis] = input.valueAsNumber / 100;
+            refreshLabel();
+            applyCut();
+        });
+
+        refreshLabel();
+
+        const head = document.createElement('div');
+        head.className = 'cut-axis-head';
+        head.append(toggle, name, valueLabel);
+
+        row.append(head, input);
+        return row;
+    }
+
+    cutSection.append(
+        cutTitle,
+        makeAxisRow('x'),
+        makeAxisRow('y'),
+        makeAxisRow('z'),
+        button('Сбросить вид', () => {resetCuts(); options.onResetView();}),
+    );
 
     const display = document.createElement('section');
     const displayTitle = document.createElement('h3');
@@ -582,7 +653,7 @@ export function createPanel(options: {
     const speed = document.createElement('select');
     speed.className = 'control-button';
     for (const [value, label] of [[0.1, '0,1 с'], [1, '1 с'], [5, '5 с'], [10, '10 с'],
-        [60, '1 мин'], [3600, '1 ч']] as const) {
+    [60, '1 мин'], [3600, '1 ч']] as const) {
         speed.add(new Option(label, String(value)));
     }
     speed.value = '1';
@@ -745,7 +816,7 @@ export function createPanel(options: {
                 count.valueAsNumber = resolution;
                 previewGrid();
             }
-            updateCut();
+            for (const refresh of cutLabelRefreshers) refresh();
             radiusInput.max = String(Math.max(1, Math.max(GRID.lengthX, GRID.lengthY, GRID.lengthZ) / 2));
             radiusLabel.textContent = radiusText(radiusInput.valueAsNumber);
             for (const [id, button] of buttons) {

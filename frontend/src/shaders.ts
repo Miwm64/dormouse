@@ -59,14 +59,13 @@ export const figureFragment = /* glsl */ `
 precision highp sampler3D;
 uniform sampler3D uData;
 uniform sampler2D uPalette;
-uniform float uCut;
-uniform vec3 uAxis;
+uniform vec3 uCut;
 varying vec3 vCoord;
 ${markersGlsl}
 ${lightingGlsl}
 
 void main() {
-    if (uCut < 1.0 && dot(vCoord, uAxis) > uCut) discard;
+    if (any(greaterThan(vCoord, uCut))) discard;
 
     float t = texture(uData, vCoord).r; // температура 0..1 на шкале T_MIN..T_MAX
     vec3 color = texture(uPalette, vec2((t * 255.0 + 0.5) / 256.0, 0.5)).rgb;

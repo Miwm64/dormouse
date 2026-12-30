@@ -259,7 +259,7 @@ function start() {
             refreshMarkers();
         },
 
-        onCutChange: (percent, axis) => viewer!.setCut(percent / 100, axis),
+        onCutChange: (cuts) => viewer!.setCut(cuts),
 
         onGridChange: (visible) => viewer!.setGridVisible(visible),
         onLightingChange: (enabled) => viewer!.setLighting(enabled),
