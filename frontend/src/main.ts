@@ -207,6 +207,11 @@ function start() {
             refreshMarkers();
         },
 
+        onAddHeatPoint: () => {
+            pauseSimulation();
+            panel.setCheckStatus('Добавление источника. Расчёт остановлен.');
+        },
+
         onHeatPointSave: (params) => {
             if (heatPoints.length >= MAX_HEAT_POINTS) {
                 panel.setCheckStatus(`Можно сохранить не больше ${MAX_HEAT_POINTS} точек`);

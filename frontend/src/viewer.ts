@@ -269,11 +269,29 @@ export function createViewer(container: HTMLElement, onProbeChange: (point: Poin
 
     let probe: Point3D | null = null;
     let probeSnapped = false;
-    const pin = document.createElement('button');
+    const pin = document.createElement('div');
     pin.className = 'temperature-pin';
-    pin.title = 'Снять измерение';
     pin.hidden = true;
-    pin.addEventListener('click', () => selectProbe(null));
+
+    const pinText = document.createElement('span');
+    pinText.className = 'temperature-pin-text';
+
+    const pinClose = document.createElement('button');
+    pinClose.type = 'button';
+    pinClose.className = 'temperature-pin-close';
+    pinClose.textContent = '×';
+    pinClose.title = 'Закрыть измерение';
+    pinClose.setAttribute('aria-label', 'Закрыть измерение');
+    pinClose.addEventListener('pointerdown', (event) => {
+        event.stopPropagation();
+    });
+
+    pinClose.addEventListener('click', (event) => {
+        event.stopPropagation();
+        selectProbe(null);
+    });
+
+    pin.append(pinText, pinClose);
     container.append(pin);
 
     function refreshProbe() {
@@ -282,12 +300,12 @@ export function createViewer(container: HTMLElement, onProbeChange: (point: Poin
         const temperature = getTemperatureAt(probe);
 
         if (temperature === null) {
-            pin.textContent = 'Нет данных';
+            pinText.textContent = 'Нет данных';
             return;
         }
 
-        pin.textContent =
-            `${temperature.toFixed(2)} °C  ×\n${sceneCoordinates(probe)}` +
+        pinText.textContent =
+            `${temperature.toFixed(2)} °C\n${sceneCoordinates(probe)}` +
             (probeSnapped
                 ? '\n⚠ Точка привязана к ближайшей расчётной ячейке'
                 : '');

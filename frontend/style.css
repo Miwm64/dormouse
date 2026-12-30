@@ -617,14 +617,21 @@ canvas {
 .temperature-pin {
   position: absolute;
   transform: translate(-50%, calc(-100% - 9px));
+  display: block;
+  padding: 8px 30px 8px 9px;
   background: var(--panel-bg);
   color: var(--text);
   border: 1px solid var(--panel-border);
   border-radius: 6px;
-  padding: 6px 9px;
   font: 12px/1.5 system-ui, sans-serif;
   white-space: pre;
-  cursor: pointer;
+  cursor: default;
+  z-index: 5;
+  pointer-events: auto;
+}
+
+.temperature-pin[hidden] {
+  display: none !important;
 }
 
 .temperature-pin::after {
@@ -639,6 +646,37 @@ canvas {
   border-radius: 50%;
   background: white;
   border: 1px solid black;
+}
+
+.temperature-pin-text {
+  display: block;
+  pointer-events: none;
+}
+
+.temperature-pin-close {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  z-index: 2;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text);
+  font: 18px/1 system-ui, sans-serif;
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: manipulation;
+  user-select: none;
+}
+
+.temperature-pin-close:hover {
+  background: var(--button-hover);
 }
 
 .education {

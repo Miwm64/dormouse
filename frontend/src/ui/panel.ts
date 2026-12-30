@@ -37,6 +37,7 @@ export function createPanel(options: {
     onPhysicsChange: (materialId: MaterialId, environmentId: EnvironmentId) => void;
     onHeatPointToggle: (id: number) => void;
     onHeatPointSave: (params: HeatPointParams) => boolean;
+    onAddHeatPoint: () => void;
     onHeatPointRemove: (id: number) => void;
     onPickStart: () => void;
     onPickCancel: () => void;
@@ -283,6 +284,7 @@ export function createPanel(options: {
     });
 
     addButton.addEventListener('click', () => {
+        options.onAddHeatPoint();
         pointError.textContent = '';
         menuOpen = true;
         position = null;
