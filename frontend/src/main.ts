@@ -125,17 +125,18 @@ function start() {
         onGeometryChange: (shape, grid) => {
             const { lengthX, lengthY, lengthZ } = grid;
             if (Math.max(lengthX, lengthY, lengthZ) > viewer!.maxTextureSize) {
-                window.alert(`WebGL поддерживает на этом устройстве до ${viewer!.maxTextureSize} ячеек по одной оси.`);
+                panel.showWarning(`WebGL поддерживает на этом устройстве до ${viewer!.maxTextureSize} ячеек по одной оси.`);
                 return false;
             }
-            // В WASM одновременно нужны два поля температур и изменений, три скорости и две маски.
+
             const bytesPerCell = (2 * (1 + 4) + 3) * 8 + 2;
             if (lengthX * lengthY * lengthZ * bytesPerCell >= 2 ** 32) {
-                window.alert('Массивы расчёта для этой сетки превышают адресное пространство WebAssembly (4 ГиБ).');
+                panel.showWarning('Массивы расчёта для этой сетки превышают адресное пространство WebAssembly (4 ГиБ).');
                 return false;
             }
+
             if (Math.min(lengthX, lengthY, lengthZ) === 1 && !makeMask(shape, lengthX, lengthY, lengthZ).some(Boolean)) {
-                window.alert('Ни один центр ячейки не попадает в тело. Увеличьте дискретизацию или измените размеры.');
+                panel.showWarning('Ни один центр ячейки не попадает в тело. Увеличьте дискретизацию или измените размеры.');
                 return false;
             }
             const points = shape === currentShape ? remapHeatPoints(heatPoints, shape, grid) : [];
@@ -145,8 +146,8 @@ function start() {
             const previousSelectedIds = new Set(selectedIds);
             const previousNextId = nextId;
             if (removed.length || draft) {
-                const warning = removed.length ? `Будут удалены источники: ${removed.map(p => p.name).join(', ')}. ` : '';
-                if (!window.confirm(warning + 'Изменение геометрии сбросит расчёт и закроет редактор точки. Продолжить?')) return false;
+                const warning = removed.length ? `\nБудут удалены все источники нагрева.` : '';
+                if (!window.confirm('Изменение геометрии сбросит все расчёты и закроет редактор.' + warning + '\nПродолжить?')) return false;
             }
             heatPoints.splice(0, heatPoints.length, ...points);
 
@@ -311,13 +312,18 @@ function start() {
     document.body.appendChild(layout);
 
     const education = createEducationPanel();
+
+    const educationOpen = localStorage.getItem('dormouse-education-open') === 'true';
+    education.element.hidden = !educationOpen;
+    education.toggle.classList.toggle('active', educationOpen);
+    education.toggle.setAttribute('aria-expanded', String(educationOpen));
+    viewport.classList.toggle('has-education', educationOpen);
     panel.topbar.append(education.toggle);
     viewer = createViewer(viewport, education.selectPoint);
     viewport.append(education.element, panel.sourcesElement);
     education.toggle.addEventListener('click', () => {
         viewport.classList.toggle('has-education', !education.element.hidden);
     });
-    viewport.append(panel.sourcesElement);
     const savedTheme = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
     viewer.setTheme(savedTheme);
     viewport.appendChild(panel.toggleButton);
@@ -356,7 +362,7 @@ function start() {
             education.reset();
             panel.setFailed(false);
             panel.setHeatPoints(heatPoints, selectedIds);
-            panel.setCheckStatus('Расчёт сброшен.');
+            panel.setCheckStatus('');
             refreshMarkers();
             return true;
         } catch (err) {

@@ -219,6 +219,7 @@ export function createEducationPanel() {
         element.hidden = !element.hidden;
         toggle.classList.toggle('active', !element.hidden);
         toggle.setAttribute('aria-expanded', String(!element.hidden));
+        localStorage.setItem('dormouse-education-open', String(!element.hidden));
         update();
     });
 

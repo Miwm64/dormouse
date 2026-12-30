@@ -20,7 +20,6 @@ export type Panel = {
     toggleButton: HTMLButtonElement;
     sourcesElement: HTMLElement;
     setActiveShape(shape: Shape): void;
-
     setHeatPoints(points: HeatPoint[], selectedIds: Set<number>): void;
     setPickedPosition(position: Point3D): void;
     setCheckStatus(text: string): void;
@@ -29,6 +28,7 @@ export type Panel = {
     setFailed(failed: boolean): void;
     setRunning(running: boolean): void;
     setStopwatch(seconds: number, step?: number): void;
+    showWarning(text: string): void;
 };
 
 export function createPanel(options: {
@@ -111,6 +111,9 @@ export function createPanel(options: {
         dragStartY = event.clientY;
         panelStartLeft = rect.left - parentRect.left;
         panelStartTop = rect.top - parentRect.top;
+
+        sourcesElement.style.left = `${panelStartLeft}px`;
+        sourcesElement.style.right = 'auto';
 
         sourcesHeader.setPointerCapture(event.pointerId);
         sourcesElement.classList.add('dragging');
@@ -476,12 +479,40 @@ export function createPanel(options: {
     environmentSelect.addEventListener('change', applyPhysics);
     physicsSection.append(physicsTitle, materialLabel, materialSelect, environmentLabel, environmentSelect);
 
+    function makeCollapsible(section: HTMLElement, title: string, body: HTMLElement, initiallyCollapsed = false) {
+        const header = document.createElement('header');
+        header.className = 'sources-header';
+
+        const label = document.createElement('span');
+        label.textContent = title;
+
+        const toggle = document.createElement('button');
+        toggle.type = 'button';
+        toggle.className = 'sources-toggle';
+        toggle.textContent = initiallyCollapsed ? '+' : '−';
+        toggle.title = initiallyCollapsed ? `Развернуть ${title.toLowerCase()}` : `Свернуть ${title.toLowerCase()}`;
+
+        body.hidden = initiallyCollapsed;
+        toggle.setAttribute('aria-expanded', String(!initiallyCollapsed));
+
+        toggle.addEventListener('click', () => {
+            const collapsed = body.hidden;
+            body.hidden = !collapsed;
+            toggle.textContent = collapsed ? '−' : '+';
+            toggle.title = collapsed ? `Свернуть ${title.toLowerCase()}` : `Развернуть ${title.toLowerCase()}`;
+            toggle.setAttribute('aria-expanded', String(collapsed));
+        });
+
+        header.append(label, toggle);
+        section.append(header, body);
+    }
+
     //форма фигуры
 
     const shapeSection = document.createElement('section');
 
-    const shapeTitle = document.createElement('h3');
-    shapeTitle.textContent = 'Форма';
+    const shapeContent = document.createElement('div');
+    shapeContent.className = 'shape-content';
 
     const shapeList = document.createElement('div');
     shapeList.classList.add('shape-list');
@@ -501,12 +532,16 @@ export function createPanel(options: {
 
     let activeShape: Shape;
     let resolution = GRID.lengthX;
+    const defaultResolution = GRID.lengthX;
     const saved = new Map<Shape, { sizes: number[]; resolution: number }>();
     const dimensions = (shape: Shape) => saved.get(shape)?.sizes ?? DIMENSIONS[shape].map(() => 20);
     const geometry = document.createElement('form');
     geometry.className = 'geometry';
     const fields = document.createElement('div');
     fields.className = 'dimensions';
+
+    shapeContent.append(shapeList, geometry);
+    makeCollapsible(shapeSection, 'Форма', shapeContent);
 
     function numberField(parent: HTMLElement, title: string, value: number, min: number, step: number) {
         const label = document.createElement('label');
@@ -553,8 +588,12 @@ export function createPanel(options: {
     const apply = document.createElement('button');
     apply.className = 'control-button';
     apply.textContent = 'Применить';
-    geometry.append(help, gridLabel, apply);
-    shapeSection.append(shapeTitle, shapeList, geometry);
+    const resetGeometry = document.createElement('button');
+    resetGeometry.type = 'button';
+    resetGeometry.className = 'control-button';
+    resetGeometry.textContent = 'Сбросить параметры';
+
+    geometry.append(help, gridLabel, resetGeometry, apply);
 
     let sizeInputs: HTMLInputElement[] = [];
     function previewGrid() {
@@ -591,6 +630,32 @@ export function createPanel(options: {
         if (!preview || apply.disabled || !applyGeometry(activeShape, preview.grid)) return;
         resolution = count.valueAsNumber;
         saved.set(activeShape, { sizes: preview.sizes, resolution });
+        previewGrid();
+    });
+
+    resetGeometry.addEventListener('click', () => {
+        const sizes = DIMENSIONS[activeShape].map(() => 20);
+        const grid = makeGrid(sizes, defaultResolution);
+        const unchanged = resolution === defaultResolution && dimensions(activeShape).every((n, i) => n === sizes[i]);
+
+        if (unchanged) return;
+
+        if (!window.confirm('Сбросить размеры и дискретизацию фигуры к исходным значениям? Все точки нагрева будут удалены, так как их положения и радиусы привязаны к прежней сетке.')) return;
+
+        if (!applyGeometry(activeShape, grid)) return;
+
+        for (const point of [...currentHeatPoints]) {
+            options.onHeatPointRemove(point.id);
+        }
+
+        resolution = defaultResolution;
+        saved.delete(activeShape);
+
+        sizeInputs.forEach((input, index) => {
+            input.valueAsNumber = sizes[index];
+        });
+
+        count.valueAsNumber = defaultResolution;
         previewGrid();
     });
 
@@ -674,7 +739,7 @@ export function createPanel(options: {
             row.classList.add('active');
             const cells = { x: GRID.lengthX, y: GRID.lengthY, z: GRID.lengthZ };
             const percent = Math.round(cuts[axis]! * 100);
-            const length = cuts[axis]! * cells[axis] * GRID.cellSize;
+            const length = cuts[axis]! * cells[axis] * GRID.cellSize * 100;
             valueLabel.textContent =
                 `${percent}% · ${Number(length.toFixed(3))} см`;
         }
@@ -738,6 +803,7 @@ export function createPanel(options: {
     toggle('Цветовая шкала', options.onLegendChange);
 
     const checkSection = document.createElement('section');
+    const checkContent = document.createElement('div');
     const speedLabel = document.createElement('label');
     speedLabel.className = 'slider-label';
     speedLabel.textContent = 'Модельное время за 1 с (до)';
@@ -803,6 +869,9 @@ export function createPanel(options: {
     checkStatus.classList.add('hint');
     checkStatus.style.marginTop = '8px';
 
+    checkContent.append(speedLabel, stepControls, duration, checkButton, checkStatus);
+    makeCollapsible(checkSection, 'Пошаговая симуляция', checkContent);
+
     // Предупреждение о разрушении материала.
     const warningOverlay = document.createElement('div');
     warningOverlay.classList.add('warning-overlay');
@@ -826,14 +895,19 @@ export function createPanel(options: {
         warningOverlay.style.display = 'none';
     });
 
+    function showWarning(text: string, title = 'Предупреждение') {
+        warningTitle.textContent = title;
+        warningText.textContent = text;
+        warningOverlay.style.display = 'flex';
+        warningClose.focus();
+    }
+
     warningDialog.append(warningTitle, warningText, warningClose);
     warningOverlay.append(warningDialog);
     warningOverlay.addEventListener('click', (event) => {
         if (event.target === warningOverlay) warningOverlay.style.display = 'none';
     });
     document.body.append(warningOverlay);
-
-    checkSection.append(speedLabel, stepControls, duration, checkButton, checkStatus);
 
     // сборка
     content.append(ambientSection, physicsSection, shapeSection, cutSection, checkSection, display);
@@ -883,6 +957,7 @@ export function createPanel(options: {
     });
 
     let time = 0;
+    let currentHeatPoints: HeatPoint[] = [];
     const counters = new Map<HeatPoint, HTMLElement>();
     function updateCounters() {
         for (const [point, counter] of counters) {
@@ -917,6 +992,7 @@ export function createPanel(options: {
         },
 
         setHeatPoints(points, selectedIds) {
+            currentHeatPoints = [...points];
             const usedNames = new Set(points.map(point => point.name.trim().toLowerCase()));
             let nextNumber = 1;
             while (usedNames.has(`точка ${nextNumber}`)) {
@@ -971,11 +1047,12 @@ export function createPanel(options: {
             pointError.textContent = menuOpen && text.startsWith('Ошибка') ? text : '';
         },
 
+        showWarning(text) {
+            showWarning(text);
+        },
+
         showDestructionWarning(text, melting) {
-            warningTitle.textContent = melting ? 'Плавление материала' : 'Разрушение материала';
-            warningText.textContent = text;
-            warningOverlay.style.display = 'flex';
-            warningClose.focus();
+            showWarning(text, melting ? 'Плавление материала' : 'Разрушение материала');
         },
 
         setStopwatch(seconds, step = 0.1) {
