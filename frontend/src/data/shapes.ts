@@ -1,19 +1,47 @@
 import * as THREE from 'three';
 
-export type Shape = 'sphere' | 'cube' | 'tetrahedron' | 'pyramid';
+export type Shape = 'sphere' | 'cube' | 'tetrahedron' | 'pyramid' | 'cylinder' | 'cone';
 
 export const SHAPES: { id: Shape; label: string }[] = [
     { id: 'sphere', label: 'Шар' },
     { id: 'cube', label: 'Куб' },
     { id: 'tetrahedron', label: 'Тетраэдр' },
     { id: 'pyramid', label: 'Пирамида' },
+    { id: 'cylinder', label: 'Цилиндр' },
+    { id: 'cone', label: 'Конус' },
 ];
+
+// Для тел вращения X и Z задаются одним диаметром.
+export const DIMENSIONS: Record<Shape, string[]> = {
+    cube: ['Ребро'],
+    sphere: ['Диаметр'],
+    cylinder: ['Диаметр', 'Высота'],
+    cone: ['Диаметр основания', 'Высота'],
+    pyramid: ['Ширина основания', 'Высота', 'Глубина основания'],
+    tetrahedron: ['Размер по X', 'Размер по Y', 'Размер по Z'],
+};
+
+// Ребро ячейки одинаково по всем осям. Округляем только число ячеек.
+export function makeGrid(sizesCm: number[], resolution: number): SimulatorGridSpec {
+    const [x, y = x, z = x] = sizesCm;
+    const edge = Math.max(x, y, z) / resolution;
+    const cells = (cm: number) => Math.max(1, Math.round(cm / edge));
+    return {
+        lengthX: cells(x),
+        lengthY: cells(y),
+        lengthZ: cells(z),
+        cellSize: edge / 100,
+    };
+}
 
 const inside: Record<Shape, (u: number, v: number, w: number) => boolean> = {
     cube: () => true,
 
     // шар (в вытянутой коробке получится эллипсоид)
     sphere: (u, v, w) => (u - 0.5) ** 2 + (v - 0.5) ** 2 + (w - 0.5) ** 2 <= 0.25,
+
+    cylinder: (u, _v, w) => (u - 0.5) ** 2 + (w - 0.5) ** 2 <= 0.25,
+    cone: (u, v, w) => (u - 0.5) ** 2 + (w - 0.5) ** 2 <= ((1 - v) / 2) ** 2,
 
     // пирамида: квадратное основание внизу, вершина наверху
     pyramid: (u, v, w) => {
@@ -94,6 +122,12 @@ export function makeGeometry(
             const geometry = new THREE.SphereGeometry(0.5, 48, 32);
             geometry.scale(lengthX, lengthY, lengthZ);
             return geometry;
+        }
+
+        case 'cylinder':
+        case 'cone': {
+            const geometry = new THREE.CylinderGeometry(shape === 'cone' ? 0 : 0.5, 0.5, 1, 64);
+            return geometry.scale(lengthX, lengthY, lengthZ);
         }
 
         case 'pyramid':

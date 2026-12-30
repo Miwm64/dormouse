@@ -31,13 +31,14 @@ vec3 withMarkers(vec3 color, vec3 cell) {
 const lightingGlsl = /* glsl */ `
 varying vec3 vWorld;
 
+uniform bool uLighting;
+
 vec3 withLight(vec3 color) {
+    if (!uLighting) return color;
     vec3 n = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
-    vec3 v = normalize(vWorld - cameraPosition);
-    n = faceforward(n, v, n);                          // нормаль всегда смотрит к камере
-    float diff = max(dot(n, normalize(vec3(0.35, 0.85, 0.4))), 0.0);
-    float rim = pow(1.0 - max(dot(n, -v), 0.0), 3.0);  // светлая кромка по силуэту
-    return color * (0.45 + 0.65 * diff) + rim * 0.25;
+    vec3 toCamera = normalize(cameraPosition - vWorld);
+    float diffuse = abs(dot(n, toCamera));
+    return color * (0.65 + 0.35 * diffuse);
 }
 `;
 
@@ -58,13 +59,13 @@ export const figureFragment = /* glsl */ `
 precision highp sampler3D;
 uniform sampler3D uData;
 uniform sampler2D uPalette;
-uniform float uCut;
+uniform vec3 uCut;
 varying vec3 vCoord;
 ${markersGlsl}
 ${lightingGlsl}
 
 void main() {
-    if (uCut < 1.0 && vCoord.y > uCut) discard; // эта часть фигуры срезана
+    if (any(greaterThan(vCoord, uCut))) discard;
 
     float t = texture(uData, vCoord).r; // температура 0..1 на шкале T_MIN..T_MAX
     vec3 color = texture(uPalette, vec2((t * 255.0 + 0.5) / 256.0, 0.5)).rgb;
@@ -75,13 +76,13 @@ void main() {
 // Плоскость среза
 export const capVertex = /* glsl */ `
 uniform vec3 uSize;
-uniform float uCut;
 varying vec3 vCoord;
+varying vec2 vMaskUV;
 varying vec3 vWorld;
 void main() {
-    // x и z берём с плоскости, а высота в текстуре всегда равна срезу
-    vCoord = vec3(position.x / uSize.x + 0.5, uCut, position.z / uSize.z + 0.5);
     vWorld = (modelMatrix * vec4(position, 1.0)).xyz;
+    vCoord = vWorld / uSize;
+    vMaskUV = uv;
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
 }
 `;
@@ -90,13 +91,14 @@ export const capFragment = /* glsl */ `
 precision highp sampler3D;
 uniform sampler3D uData;
 uniform sampler2D uCapMask;
+varying vec2 vMaskUV;
 uniform sampler2D uPalette;
 varying vec3 vCoord;
 ${markersGlsl}
 ${lightingGlsl}
 
 void main() {
-    if (texture(uCapMask, vCoord.xz).r < 0.02) discard; // в этом месте среза тела нет
+    if (texture(uCapMask, vMaskUV).r < 0.02) discard; // в этом месте среза тела нет
 
     float t = texture(uData, vCoord).r;
     vec3 color = texture(uPalette, vec2((t * 255.0 + 0.5) / 256.0, 0.5)).rgb;

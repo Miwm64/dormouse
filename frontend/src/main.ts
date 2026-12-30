@@ -1,23 +1,26 @@
 import '../style.css';
+import { loadWasm } from './script';
 import { createViewer, type Marker, type Viewer } from './viewer';
+import { createEducationPanel } from './ui/education';
 import { createPanel } from './ui/panel';
 import { createPaletteLegend } from './ui/palette';
 import {
-    checkSimulation,
+    GRID,
+    describeFailure,
+    remainingTime,
     getData,
     sendHeatPoint,
     removeHeatPoint,
     stepSimulation,
-    whenBackendReady,
     MAX_HEAT_POINTS,
     type HeatPoint,
     type HeatPointDraft,
     type MaterialId,
     type EnvironmentId,
 } from './data/data';
-import type { Shape } from './data/shapes';
+import { makeMask, type Shape } from './data/shapes';
 
-const STEP_MS = 100;  // как часто делаем шаг симуляции
+const STEP_MS = 100;  // интервал обновления при обычной скорости
 const STEP_SEC = 0.1; // на сколько секунд модели продвигаем за шаг
 
 // start() вызывается только после загрузки бека
@@ -25,10 +28,12 @@ function start() {
     const heatPoints: HeatPoint[] = [];
     const selectedIds = new Set<number>(); // подсвеченные точки
     let nextId = 1;
+    let showMarkers = true;
     let draft: HeatPointDraft | null = null;
 
     let currentShape: Shape = 'pyramid';
     const settings = {
+        initialCelsius: 20,
         ambientCelsius: 20,
         materialId: 'aluminum' as MaterialId,
         environmentId: 'air' as EnvironmentId,
@@ -44,35 +49,69 @@ function start() {
 
     function pauseSimulation() {
         if (simTimer !== null) {
-            window.clearInterval(simTimer);
+            window.clearTimeout(simTimer);
             simTimer = null;
         }
         panel.setRunning(false);
     }
 
-    function playSimulation() {
-        if (simTimer !== null) return;
-        panel.setRunning(true);
-        panel.setCheckStatus('Симуляция запущена...');
+    let time = 0;
+    let speed = 1;
 
-        simTimer = window.setInterval(() => {
-            try {
-                const result = stepSimulation(
-                    currentShape, settings.ambientCelsius, heatPoints, STEP_SEC, settings,
-                );
-                viewer!.updateTemperatures(result.bytes);
-                panel.setStopwatch(result.simulationTime);
+    function advance(seconds: number) {
+        try {
+            const result = stepSimulation(seconds);
+            const elapsed = result.simulationTime - time;
+            time = result.simulationTime;
+            viewer!.updateTemperatures(result.bytes);
+            panel.setStopwatch(time, elapsed);
+            education.update();
+            refreshMarkers();
 
-                if (result.destroyed) {
-                    pauseSimulation();
-                    panel.setCheckStatus(result.message);
-                    panel.showDestructionWarning(result.message);
-                }
-            } catch (err) {
+            if (result.failure) {
                 pauseSimulation();
-                showError(err);
+                panel.closeDraft();
+                panel.setFailed(true);
+                panel.setHeatPoints(heatPoints, selectedIds);
+                const message = describeFailure(result.failure);
+                panel.setCheckStatus(message);
+                panel.showDestructionWarning(message, result.failure.kind === 'melt');
             }
-        }, STEP_MS);
+        } catch (err) {
+            pauseSimulation();
+            showError(err);
+        }
+    }
+
+    function playSimulation(duration = Infinity, singleStep = false) {
+        if (simTimer !== null) return;
+        const until = time + duration;
+        // WASM работает синхронно. Ограничиваем порцию расчёта и отдаём управление браузеру.
+        // При уменьшении ячейки устойчивый шаг уменьшается пропорционально квадрату ребра.
+        const initialLimit = Math.min(0.5, 0.5 * (GRID.cellSize / 0.01) ** 2);
+        if (singleStep && initialLimit >= duration) {
+            advance(duration);
+            return;
+        }
+        panel.setRunning(true);
+        panel.setCheckStatus(singleStep ? 'Выполняется шаг…' : '');
+        let limit = initialLimit;
+        function tick() {
+            const start = performance.now();
+            const seconds = Math.min(until - time, limit, singleStep ? STEP_SEC : STEP_MS * speed / 1000);
+            advance(seconds);
+            if (simTimer === null) return;
+            if (until - time < 1e-9) {
+                pauseSimulation();
+                panel.setCheckStatus(singleStep ? '' : `Проверка завершена. Прошло ${duration} с.`);
+                return;
+            }
+            const elapsed = Math.max(1, performance.now() - start);
+            const target = Math.round(seconds * 30 / elapsed * 10000) / 10000;
+            limit = Math.min(5, Math.max(Math.min(initialLimit, STEP_SEC), target));
+            simTimer = window.setTimeout(tick, singleStep ? 0 : Math.max(0, seconds * 1000 / speed - elapsed));
+        }
+        simTimer = window.setTimeout(tick, singleStep ? 0 : STEP_MS);
     }
 
     const layout = document.createElement('div');
@@ -82,32 +121,78 @@ function start() {
     viewport.classList.add('viewport');
 
     const panel = createPanel({
-        onShapeChange: (shape) => {
-            pauseSimulation();
-            selectedIds.clear();
-            try {
-                show(shape);
-            } catch (err) {
-                showError(err);
+        onGeometryChange: async (shape, grid) => {
+            const { lengthX, lengthY, lengthZ } = grid;
+
+            if (Math.max(lengthX, lengthY, lengthZ) > viewer!.maxTextureSize) {
+                panel.showWarning(`WebGL поддерживает на этом устройстве до ${viewer!.maxTextureSize} ячеек по одной оси.`);
+                return false;
             }
+
+            const bytesPerCell = (2 * (1 + 4) + 3) * 8 + 2;
+            if (lengthX * lengthY * lengthZ * bytesPerCell >= 2 ** 32) {
+                panel.showWarning('Массивы расчёта для этой сетки превышают адресное пространство WebAssembly (4 ГиБ).');
+                return false;
+            }
+
+            if (Math.min(lengthX, lengthY, lengthZ) === 1 && !makeMask(shape, lengthX, lengthY, lengthZ).some(Boolean)) {
+                panel.showWarning('Ни один центр ячейки не попадает в тело. Увеличьте дискретизацию или измените размеры.');
+                return false;
+            }
+
+            if (!await panel.confirm('Изменение геометрии сбросит расчёт, удалит все источники нагрева и закроет редактор. Продолжить?')) {
+                return false;
+            }
+
+            const previousGrid = { ...GRID };
+            const previousPoints = [...heatPoints];
+            const previousSelectedIds = new Set(selectedIds);
+            const previousNextId = nextId;
+            const previousDraft = draft;
+
+            heatPoints.splice(0, heatPoints.length);
+            selectedIds.clear();
+            nextId = 1;
+            draft = null;
+
+            Object.assign(GRID, grid);
+
+            if (rebuild(shape, true)) {
+                return true;
+            }
+
+            // Если перестроение не удалось — возвращаем старое состояние.
+            heatPoints.splice(0, heatPoints.length, ...previousPoints);
+
+            selectedIds.clear();
+            for (const id of previousSelectedIds) {
+                selectedIds.add(id);
+            }
+
+            nextId = previousNextId;
+            draft = previousDraft;
+            Object.assign(GRID, previousGrid);
+
             panel.setHeatPoints(heatPoints, selectedIds);
             refreshMarkers();
+
+            return false;
+        },
+
+        onInitialChange: (celsius) => {
+            settings.initialCelsius = celsius;
+            rebuild();
         },
 
         onAmbientChange: (celsius) => {
-            pauseSimulation();
             settings.ambientCelsius = celsius;
-            selectedIds.clear();
             rebuild();
-            panel.setHeatPoints(heatPoints, selectedIds);
-            refreshMarkers();
         },
 
         onPhysicsChange: (materialId, environmentId) => {
-            pauseSimulation();
             settings.materialId = materialId;
             settings.environmentId = environmentId;
-            rebuild('Физические параметры обновлены; расчёт сброшен.');
+            rebuild();
         },
 
         // клик по сохранённой точке только подсвечивает её
@@ -122,45 +207,59 @@ function start() {
             refreshMarkers();
         },
 
+        onAddHeatPoint: () => {
+            pauseSimulation();
+            panel.setCheckStatus('Добавление источника. Расчёт остановлен.');
+        },
+
         onHeatPointSave: (params) => {
             if (heatPoints.length >= MAX_HEAT_POINTS) {
                 panel.setCheckStatus(`Можно сохранить не больше ${MAX_HEAT_POINTS} точек`);
-                return;
+                return false;
+            }
+            
+            const usedNames = new Set(heatPoints.map(point => point.name.trim().toLowerCase()));
+            let number = 1;
+            while (usedNames.has(`точка ${number}`)) {
+                number++;
             }
 
-            const point: HeatPoint = { id: nextId, name: `Точка ${nextId}`, ...params };
+            const point: HeatPoint = {
+                ...params,
+                id: nextId,
+                name: params.name?.trim() || `Точка ${number}`,
+                startedAt: time,
+            };
+            try {
+                sendHeatPoint(point);
+            } catch (err) {
+                showError(err);
+                return false;
+            }
             nextId++;
             heatPoints.push(point);
             selectedIds.add(point.id);
-            draft = null;
-
-            try {
-                sendHeatPoint(point); // сразу в бек, в том числе во время расчёта
-            } catch (err) {
-                showError(err);
-            }
+            panel.setCheckStatus('');
             panel.setHeatPoints(heatPoints, selectedIds);
-            refreshMarkers();
+            return true;
         },
 
         onHeatPointRemove: (id) => {
             const index = heatPoints.findIndex((p) => p.id === id);
             if (index === -1) return;
-
-            // Убирать источник из идущего расчёта нельзя незаметно: останавливаем расчёт
-            // и говорим об этом. «Пуск» продолжит его уже без этой точки.
             const wasRunning = simTimer !== null;
             pauseSimulation();
-
-            removeHeatPoint(id);
+            try {
+                removeHeatPoint(heatPoints[index], time);
+            } catch (err) {
+                showError(err);
+                return;
+            }
             heatPoints.splice(index, 1);
             selectedIds.delete(id);
             panel.setHeatPoints(heatPoints, selectedIds);
             refreshMarkers();
-
-            if (wasRunning) {
-                panel.setCheckStatus('Расчёт остановлен: точка нагрева удалена. «Пуск» продолжит без неё.');
-            }
+            panel.setCheckStatus(wasRunning ? 'Точка удалена. Нажмите «Пуск», чтобы продолжить.' : '');
         },
 
         onPickStart: () => viewer!.startPicking((point) => panel.setPickedPosition(point)),
@@ -171,26 +270,29 @@ function start() {
             refreshMarkers();
         },
 
-        onCutChange: (percent) => viewer!.setCut(percent / 100),
+        onCutChange: (cuts) => viewer!.setCut(cuts),
 
-        onCheck: () => {
-            pauseSimulation();
-            try {
-                const result = checkSimulation(
-                    currentShape, settings.ambientCelsius, heatPoints, settings,
-                );
-                viewer!.updateTemperatures(result.bytes);
-                panel.setCheckStatus(result.message);
-                panel.setStopwatch(result.simulationTime);
-                if (result.destroyed) panel.showDestructionWarning(result.message);
-            } catch (err) {
-                showError(err);
-            }
+        onGridChange: (visible) => viewer!.setGridVisible(visible),
+        onLightingChange: (enabled) => viewer!.setLighting(enabled),
+        onLegendChange: (visible) => viewport.classList.toggle('hide-legend', !visible),
+        onMarkersChange: (visible) => {
+            showMarkers = visible;
+            refreshMarkers();
         },
-
-        onPlay: playSimulation,
-        onPause: pauseSimulation,
-        onThemeChange: (theme) => viewer?.setTheme(theme),
+        onResetView: () => viewer!.resetView(),
+        onStep: () => playSimulation(STEP_SEC, true),
+        onReset: () => rebuild(),
+        onSpeedChange: (value) => { speed = value; },
+        onPlay: () => playSimulation(),
+        onCheck: playSimulation,
+        onPause: () => {
+            pauseSimulation();
+            panel.setCheckStatus('');
+        },
+        onThemeChange: (theme) => {
+            viewer?.setTheme(theme);
+            education.drawHistory();
+        },
     });
 
     const workspace = document.createElement('main');
@@ -199,21 +301,40 @@ function start() {
 
     const footer = document.createElement('footer');
     footer.classList.add('app-footer');
-    footer.textContent = 'Developed by Miwm64 && kessi.kissa';
+    footer.innerHTML = `
+        Developed by <span class="miwm64">Miwm64</span> &amp; <span class="kessi">kessi.kissa</span>
+    `;
 
     layout.append(panel.topbar, workspace, footer);
     document.body.appendChild(layout);
 
-    viewer = createViewer(viewport);
-    const savedTheme = localStorage.getItem('dormouse-theme') === 'light' ? 'light' : 'dark';
+    const education = createEducationPanel();
+
+    const educationOpen = localStorage.getItem('dormouse-education-open') === 'true';
+    education.element.hidden = !educationOpen;
+    education.toggle.classList.toggle('active', educationOpen);
+    education.toggle.setAttribute('aria-expanded', String(educationOpen));
+    viewport.classList.toggle('has-education', educationOpen);
+    panel.topbar.append(education.toggle);
+    viewer = createViewer(viewport, education.selectPoint);
+    viewport.append(education.element, panel.sourcesElement);
+    education.toggle.addEventListener('click', () => {
+        viewport.classList.toggle('has-education', !education.element.hidden);
+    });
+    const savedTheme = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
     viewer.setTheme(savedTheme);
     viewport.appendChild(panel.toggleButton);
     createPaletteLegend(viewport);
 
     function refreshMarkers() {
-        const markers: Marker[] = heatPoints.map((point): Marker => ({
+        if (!showMarkers) {
+            viewer?.setMarkers([]);
+            return;
+        }
+        const markers: Marker[] = heatPoints.filter(p => remainingTime(p, time) > 1e-9).map((point): Marker => ({
             position: point.position,
             radius: point.radius,
+            color: point.color,
             state: selectedIds.has(point.id) ? 'selected' : 'saved',
         }));
 
@@ -224,31 +345,35 @@ function start() {
         viewer?.setMarkers(markers);
     }
 
-    // Показывает фигуру с начальными температурами (сцена в беке собирается заново)
-    function show(shape: Shape) {
-        viewer!.showShape(shape, getData(shape, settings.ambientCelsius, heatPoints, settings));
-        panel.setStopwatch(0);
-        currentShape = shape;
-        panel.setActiveShape(shape);
-    }
-
-    // То же для текущей фигуры, когда изменились воздух или физика
-    function rebuild(message?: string) {
+    function rebuild(shape: Shape = currentShape, geometryChanged = false) {
+        pauseSimulation();
+        panel.closeDraft();
         try {
-            viewer!.updateTemperatures(
-                getData(currentShape, settings.ambientCelsius, heatPoints, settings).bytes,
-            );
-            panel.setStopwatch(0);
-            if (message) panel.setCheckStatus(message);
+            const data = getData(shape, heatPoints, settings);
+            if (geometryChanged) viewer!.showShape(shape, data);
+            else viewer!.updateTemperatures(data.bytes);
+            currentShape = shape;
+            time = 0;
+            panel.setActiveShape(shape);
+            panel.setStopwatch(time);
+            education.reset();
+            panel.setFailed(false);
+            panel.setHeatPoints(heatPoints, selectedIds);
+            panel.setCheckStatus('');
+            refreshMarkers();
+            return true;
         } catch (err) {
             showError(err);
+            return false;
         }
     }
 
-    show(currentShape); // начальная фигура
+    viewer.showShape(currentShape, getData(currentShape, heatPoints, settings));
+    panel.setActiveShape(currentShape);
+    education.update();
 }
 
-whenBackendReady()
+loadWasm()
     .then(start)
     .catch((error: Error) => {
         console.error(error);
