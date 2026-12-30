@@ -140,15 +140,43 @@ function start() {
             }
             const points = shape === currentShape ? remapHeatPoints(heatPoints, shape, grid) : [];
             const removed = heatPoints.filter(old => !points.some(p => p.id === old.id));
+            const previousGrid = { ...GRID };
+            const previousPoints = [...heatPoints];
+            const previousSelectedIds = new Set(selectedIds);
+            const previousNextId = nextId;
             if (removed.length || draft) {
                 const warning = removed.length ? `Будут удалены источники: ${removed.map(p => p.name).join(', ')}. ` : '';
                 if (!window.confirm(warning + 'Изменение геометрии сбросит расчёт и закроет редактор точки. Продолжить?')) return false;
             }
             heatPoints.splice(0, heatPoints.length, ...points);
-            for (const point of removed) selectedIds.delete(point.id);
+
+            for (const point of removed) {
+                selectedIds.delete(point.id);
+            }
+
             if (shape !== currentShape) nextId = 1;
+
             Object.assign(GRID, grid);
-            return rebuild(shape, true);
+
+            if (rebuild(shape, true)) {
+                return true;
+            }
+
+            // Если перестроение не удалось — возвращаем старое состояние
+            heatPoints.splice(0, heatPoints.length, ...previousPoints);
+
+            selectedIds.clear();
+            for (const id of previousSelectedIds) {
+                selectedIds.add(id);
+            }
+
+            nextId = previousNextId;
+            Object.assign(GRID, previousGrid);
+
+            panel.setHeatPoints(heatPoints, selectedIds);
+            refreshMarkers();
+
+            return false;
         },
 
         onInitialChange: (celsius) => {

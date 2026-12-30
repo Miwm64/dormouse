@@ -3,7 +3,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { makePaletteTexture } from './ui/palette';
 import { makeGeometry, isInside, type Shape } from './data/shapes';
 import type { GridData, Point3D } from './data/data';
-import { estimateTemperatureAt, getTemperatureAt, sceneCoordinates } from './data/data';
+import {estimateTemperatureAt, getTemperatureAt, getNearestCellPointAt, sceneCoordinates} from './data/data';
 import { MAX_MARKERS, figureVertex, figureFragment, capVertex, capFragment } from './shaders';
 
 export type Marker = {
@@ -268,6 +268,7 @@ export function createViewer(container: HTMLElement, onProbeChange: (point: Poin
     }
 
     let probe: Point3D | null = null;
+    let probeSnapped = false;
     const pin = document.createElement('button');
     pin.className = 'temperature-pin';
     pin.title = 'Снять измерение';
@@ -277,14 +278,27 @@ export function createViewer(container: HTMLElement, onProbeChange: (point: Poin
 
     function refreshProbe() {
         if (!probe) return;
+
         const temperature = getTemperatureAt(probe);
-        pin.textContent = temperature === null ? 'Нет данных' :
-            `${temperature.toFixed(2)} °C  ×\n${sceneCoordinates(probe)}`;
+
+        if (temperature === null) {
+            pin.textContent = 'Нет данных';
+            return;
+        }
+
+        pin.textContent =
+            `${temperature.toFixed(2)} °C  ×\n${sceneCoordinates(probe)}` +
+            (probeSnapped
+                ? '\n⚠ Точка привязана к ближайшей расчётной ячейке'
+                : '');
     }
 
-    function selectProbe(point: Point3D | null) {
-        if (probe === point) return;
+    function selectProbe(point: Point3D | null, snapped = false) {
+        if (probe === point && probeSnapped === snapped) return;
+
         probe = point;
+        probeSnapped = snapped;
+
         onProbeChange(point);
         pin.hidden = !point;
         refreshProbe();
@@ -326,15 +340,37 @@ export function createViewer(container: HTMLElement, onProbeChange: (point: Poin
 
     renderer.domElement.addEventListener('pointerup', (event) => {
         if (event.button !== 0) return;
-        // если мышь заметно сдвинули, это было вращение камеры, а не клик
+
+        // Если мышь заметно сдвинули, это было вращение камеры.
         if (Math.hypot(event.clientX - downX, event.clientY - downY) > 5) return;
 
         const point = hitAt(event.clientX, event.clientY);
+
         if (!pickCallback) {
-            selectProbe(point ?? null);
+            if (!point) {
+                selectProbe(null);
+                return;
+            }
+
+            // Сначала пробуем измерить температуру в точке клика.
+            if (getTemperatureAt(point) !== null) {
+                selectProbe(point);
+                return;
+            }
+
+            // Если точка не расчётная — ищем ближайшую точку внутри тела.
+            const nearest = getNearestCellPointAt(point);
+
+            if (nearest) {
+                selectProbe(nearest, true);
+            }
+
             return;
         }
+
+        // В режиме размещения источника нагрева оставляем исходные координаты.
         if (!point) return;
+
         const callback = pickCallback;
         stopPicking();
         callback(point);

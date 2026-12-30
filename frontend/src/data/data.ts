@@ -152,6 +152,84 @@ export function getTemperatureAt(position: Point3D): number | null {
     return result.ok ? result.temperature - KELVIN : null;
 }
 
+// Находит ближайшую к заданной точку внутри расчётной ячейки тела.
+export function getNearestCellPointAt(position: Point3D): Point3D | null {
+    if (!temperatures) return null;
+
+    const { lengthX, lengthY, lengthZ } = GRID;
+    const epsilon = 1e-3;
+
+    let nearestDistance = Infinity;
+    let result: Point3D | null = null;
+
+    for (let z = 0; z < lengthZ; z++) {
+        for (let y = 0; y < lengthY; y++) {
+            for (let x = 0; x < lengthX; x++) {
+                const index = x + lengthX * (y + lengthY * z);
+
+                if (!mask[index]) continue;
+
+                // Ближайшая точка внутри этой ячейки.
+                const candidate = {
+                    x: Math.max(x + epsilon, Math.min(position.x, x + 1 - epsilon)),
+                    y: Math.max(y + epsilon, Math.min(position.y, y + 1 - epsilon)),
+                    z: Math.max(z + epsilon, Math.min(position.z, z + 1 - epsilon)),
+                };
+
+                const distance =
+                    (position.x - candidate.x) ** 2 +
+                    (position.y - candidate.y) ** 2 +
+                    (position.z - candidate.z) ** 2;
+
+                if (distance < nearestDistance) {
+                    nearestDistance = distance;
+                    result = candidate;
+                }
+            }
+        }
+    }
+
+    return result;
+}
+
+// Находит центр ближайшей ячейки тела с расчётной температурой.
+export function getNearestCellAt(position: Point3D): Point3D | null {
+    if (!temperatures) return null;
+
+    const { lengthX, lengthY, lengthZ } = GRID;
+
+    let nearest = Infinity;
+    let result: Point3D | null = null;
+
+    for (let z = 0; z < lengthZ; z++) {
+        for (let y = 0; y < lengthY; y++) {
+            for (let x = 0; x < lengthX; x++) {
+                const index = x + lengthX * (y + lengthY * z);
+
+                if (!mask[index]) continue;
+
+                const center = {
+                    x: x + 0.5,
+                    y: y + 0.5,
+                    z: z + 0.5,
+                };
+
+                const distance =
+                    (position.x - center.x) ** 2 +
+                    (position.y - center.y) ** 2 +
+                    (position.z - center.z) ** 2;
+
+                if (distance < nearest) {
+                    nearest = distance;
+                    result = center;
+                }
+            }
+        }
+    }
+
+    return result;
+}
+
 // Для наведения достаточно ближайшего центра тела из последнего снимка.
 export function estimateTemperatureAt({ x, y, z }: Point3D): number | null {
     const { lengthX, lengthY, lengthZ } = GRID;

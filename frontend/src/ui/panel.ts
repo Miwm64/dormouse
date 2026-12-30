@@ -592,9 +592,13 @@ export function createPanel(options: {
     const stepButton = button('Шаг', options.onStep);
     stepButton.title = 'Продвинуть модель на 0,1 с';
     const resetButton = button('Сброс', options.onReset);
+    resetButton.style.backgroundColor = '#b94a48';
+    resetButton.style.borderColor = '#a33d3b';
+    resetButton.style.color = '#ffffff';
+    resetButton.title = 'Сбросить расчёт и вернуть начальное состояние';
     const stepControls = document.createElement('div');
     stepControls.className = 'button-row';
-    stepControls.append(stepButton, resetButton);
+    stepControls.append(stepButton);
     const duration = document.createElement('label');
     duration.className = 'slider-label';
     duration.textContent = 'Интервал проверки, с';
@@ -628,7 +632,7 @@ export function createPanel(options: {
     stopwatchSection.append(stopwatchLabel, stopwatchValue, stepLabel);
 
     // Кнопки запуска и секундомер находятся в верхней панели.
-    topControls.append(stopwatchSection, playButton, pauseButton);
+    topControls.append(stopwatchSection, playButton, pauseButton, resetButton);
     topbar.append(brand, appTitle, topControls);
 
     const checkStatus = document.createElement('div');

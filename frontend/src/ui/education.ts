@@ -111,10 +111,16 @@ export function createEducationPanel() {
         ctx.lineWidth = 4;
         ctx.beginPath();
         let x = 0, y = 0;
+        let firstPoint = true;
         for (const sample of history) {
             x = 104 + 444 * (sample.time - first.time) / (last.time - first.time || 1);
             y = high === low ? 104 : 194 - 176 * (sample.temp - low) / (high - low);
-            ctx.lineTo(x, y);
+            if (firstPoint) {
+                ctx.moveTo(x, y);
+                firstPoint = false;
+            } else {
+                ctx.lineTo(x, y);
+            }
         }
         ctx.stroke();
         ctx.beginPath();
@@ -165,6 +171,9 @@ export function createEducationPanel() {
             hint.hidden = false;
             for (const section of element.querySelectorAll('details')) section.hidden = true;
             return;
+        }
+        for (const section of element.querySelectorAll('details')) {
+            section.hidden = false;
         }
         const { physics, cell } = report;
         experiment.hidden = body.hidden = false;
